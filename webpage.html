@@ -22,21 +22,29 @@
     #vr-container {
       display: none; width: 100vw; height: 100vh;
     }
-    .eye { 
-        width: 50%; height: 100%; float: left;
-        border-right: 2px solid #000; box-sizing: border-box;
-        position: relative; overflow: hidden; background: black;
+    .eye {
+      width: 50%; height: 100%; float: left;
+      border-right: 2px solid #000; box-sizing: border-box;
+      position: relative; overflow: hidden; background: black;
     }
-    .stream-img { 
-        width: 100%; height: 100%; 
-        object-fit: cover; /* we have to change the ratio for the headset */
+    .stream-img {
+      width: 100%; height: 100%;
+      object-fit: cover;
     }
 
     /* --- DATA DASHBOARD --- */
     #data-container { display: none; padding: 30px; }
-    .data-card { background: #333; padding: 20px; border-radius: 10px; max-width: 400px; margin-bottom: 20px;}
+    .data-card { background: #333; padding: 20px; border-radius: 10px; max-width: 400px; margin-bottom: 20px; }
     .value-row { display: flex; justify-content: space-between; margin: 10px 0; border-bottom: 1px solid #555; }
-    .back-btn { position: absolute; top: 20px; right: 20px; background: red; padding: 10px 20px; color: white; text-decoration: none; border-radius: 5px;}
+    .back-btn { position: absolute; top: 20px; right: 20px; background: red; padding: 10px 20px; color: white; text-decoration: none; border-radius: 5px; z-index: 20; }
+
+    /* --- CONNECTION STATUS --- */
+    #ws-status {
+      position: absolute; bottom: 10px; left: 10px; padding: 5px 12px;
+      border-radius: 4px; font-size: 0.8rem; z-index: 20;
+    }
+    .ws-connected { background: #28a745; }
+    .ws-disconnected { background: #dc3545; }
   </style>
 </head>
 <body>
@@ -56,6 +64,7 @@
       <img id="img-right" class="stream-img" alt="Right Camera">
     </div>
     <a href="#" class="back-btn" onclick="location.reload()">Exit</a>
+    <div id="ws-status" class="ws-disconnected">Disconnected</div>
   </div>
 
   <div id="data-container">
@@ -66,24 +75,110 @@
       <div class="value-row"><span>Beta (Tilt F/B):</span> <span id="val-beta">0</span></div>
       <div class="value-row"><span>Gamma (Tilt L/R):</span> <span id="val-gamma">0</span></div>
     </div>
-    <p style="color: #aaa;">(Currently strictly local visualization. No data is sent to PC.)</p>
+    <div class="data-card">
+      <h2>Servo Output</h2>
+      <div class="value-row"><span>Pan (Yaw):</span> <span id="val-pan">90</span></div>
+      <div class="value-row"><span>Tilt (Pitch):</span> <span id="val-tilt">90</span></div>
+    </div>
+    <p style="color: #aaa;">Gyroscope data is sent to the server via WebSocket.</p>
   </div>
 
   <script>
     // --- CONFIGURATION ---
-    // computer's IP address - work on Ecam wifi
-    const PC_IP = '172.30.152.187'; 
-    const PORT = '2600';
+    const PC_IP = '172.30.152.187';
+    const CAMERA_PORT = '2600';
+    const SERVO_WS_PORT = '2601';
 
+    let ws = null;
+    let initialAlpha = null;  // Store the initial heading for relative yaw
+
+    // --- WEBSOCKET ---
+    function connectWebSocket() {
+      ws = new WebSocket(`ws://${PC_IP}:${SERVO_WS_PORT}`);
+
+      ws.onopen = () => {
+        console.log('WebSocket connected');
+        const el = document.getElementById('ws-status');
+        el.textContent = 'Connected';
+        el.className = 'ws-connected';
+      };
+
+      ws.onclose = () => {
+        console.log('WebSocket disconnected, reconnecting in 2s...');
+        const el = document.getElementById('ws-status');
+        el.textContent = 'Disconnected';
+        el.className = 'ws-disconnected';
+        setTimeout(connectWebSocket, 2000);
+      };
+
+      ws.onerror = (err) => {
+        console.error('WebSocket error:', err);
+        ws.close();
+      };
+    }
+
+    // --- GYRO → SERVO MAPPING ---
+    function mapGyroToServo(alpha, beta) {
+      // Relative yaw: difference from where the user started looking
+      if (initialAlpha === null) initialAlpha = alpha;
+
+      let relativeYaw = alpha - initialAlpha;
+      // Wrap to -180..+180
+      if (relativeYaw > 180) relativeYaw -= 360;
+      if (relativeYaw < -180) relativeYaw += 360;
+
+      // Map yaw (-90..+90 degrees head turn) → servo (0..180)
+      let pan = 90 + relativeYaw;
+      pan = Math.max(0, Math.min(180, pan));
+
+      // Map pitch: beta is -180..180, neutral upright ~90
+      // Phone in landscape in headset: beta ≈ 0 is level
+      // Map beta (-45..+45 look range) → servo (0..180)
+      let tilt = 90 - beta;  // Inverted: look down → servo tilts down
+      tilt = Math.max(0, Math.min(180, tilt));
+
+      return { pan: Math.round(pan), tilt: Math.round(tilt) };
+    }
+
+    // --- SEND RATE LIMITER ---
+    let lastSendTime = 0;
+    const SEND_INTERVAL_MS = 50;  // 20 Hz update rate
+
+    function handleOrientation(event) {
+      const alpha = event.alpha || 0;
+      const beta  = event.beta  || 0;
+      const gamma = event.gamma || 0;
+
+      // Update debug display
+      document.getElementById('val-alpha').innerText = alpha.toFixed(1);
+      document.getElementById('val-beta').innerText  = beta.toFixed(1);
+      document.getElementById('val-gamma').innerText = gamma.toFixed(1);
+
+      // Map to servo angles
+      const servo = mapGyroToServo(alpha, beta);
+      document.getElementById('val-pan').innerText  = servo.pan;
+      document.getElementById('val-tilt').innerText = servo.tilt;
+
+      // Rate-limit WebSocket sends
+      const now = Date.now();
+      if (now - lastSendTime < SEND_INTERVAL_MS) return;
+      lastSendTime = now;
+
+      // Send compact JSON to server
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ pan: servo.pan, tilt: servo.tilt }));
+      }
+    }
+
+    // --- MODE SELECTION ---
     function startMode(mode) {
-      // iOS Check ?
       if (typeof DeviceOrientationEvent.requestPermission === 'function') {
         DeviceOrientationEvent.requestPermission()
           .then(permissionState => {
             if (permissionState === 'granted') {
               activateInterface(mode);
             } else {
-              alert("Permission denied.");
+              alert("Gyroscope permission denied.");
             }
           })
           .catch(console.error);
@@ -96,25 +191,25 @@
       window.addEventListener('deviceorientation', handleOrientation, true);
       document.getElementById('menu').style.display = 'none';
 
+      // Always connect WebSocket for servo control
+      connectWebSocket();
+
       if (mode === 'vr') {
         document.getElementById('vr-container').style.display = 'block';
-        document.documentElement.requestFullscreen().catch((e)=>{});
+        document.documentElement.requestFullscreen().catch(() => {});
 
-        // Set the video sources dynamically
-        document.getElementById('img-left').src = `http://${PC_IP}:${PORT}/video_left`;
-        document.getElementById('img-right').src = `http://${PC_IP}:${PORT}/video_right`;
-
+        document.getElementById('img-left').src  = `http://${PC_IP}:${CAMERA_PORT}/video_left`;
+        document.getElementById('img-right').src = `http://${PC_IP}:${CAMERA_PORT}/video_right`;
       } else {
         document.getElementById('data-container').style.display = 'block';
       }
     }
 
-    function handleOrientation(event) {
-      // Just for debugging purpose
-      document.getElementById('val-alpha').innerText = event.alpha ? event.alpha.toFixed(1) : 0;
-      document.getElementById('val-beta').innerText = event.beta ? event.beta.toFixed(1) : 0;
-      document.getElementById('val-gamma').innerText = event.gamma ? event.gamma.toFixed(1) : 0;
-    }
+    // Reset initial heading on double-tap (recenter view)
+    document.addEventListener('dblclick', () => {
+      initialAlpha = null;
+      console.log('View recentered');
+    });
   </script>
 </body>
 </html>

@@ -1,0 +1,20 @@
+┌─────────────┐         MJPEG (HTTP)          ┌──────────────────┐
+│  Phone      │ ◄──────────────────────────── │  camera_server   │
+│  Browser    │         port 2600             │  (C++ / OpenCV)  │
+│             │                               └──────────────────┘
+│  webpage    │         WebSocket                    
+│  .html      │ ────────────────────────────► ┌──────────────────┐
+│             │  {pan:90, tilt:45}            │ servo_controller │
+└─────────────┘         port 2601             │  (C++ WebSocket) │
+                                              └────────┬─────────┘
+                                                       │ USB Serial
+                                                       │ Dynamixel SDK
+                                              ┌────────▼─────────┐
+                                              │   U2D2 Adapter   │
+                                              └────────┬─────────┘
+                                                       │ TTL / RS485
+                                               ┌───────┴───────┐
+                                               │  Dynamixel    │
+                                               │  Pan (ID 1)   │
+                                               │  Tilt (ID 2)  │
+                                               └───────────────┘
