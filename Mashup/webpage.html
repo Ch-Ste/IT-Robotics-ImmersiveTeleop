@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Stereoscopic VR Viewer</title>
+  <style>
+    body { font-family: sans-serif; margin: 0; background: #1a1a1a; color: white; overflow: hidden; }
+
+    /* --- MENU STYLES --- */
+    #menu {
+      position: absolute; top: 0; left: 0; width: 100vw; height: 100vh;
+      display: flex; flex-direction: column; justify-content: center; align-items: center;
+      background: #111; z-index: 10;
+    }
+    button {
+      padding: 20px 40px; margin: 15px; font-size: 1.2rem; cursor: pointer;
+      background: #007bff; color: white; border: none; border-radius: 8px;
+    }
+    button:hover { background: #0056b3; }
+    button.secondary { background: #6c757d; }
+
+    /* --- VR SPLIT SCREEN --- */
+    #vr-container {
+      display: none; width: 100vw; height: 100vh;
+    }
+    .eye { 
+        width: 50%; height: 100%; float: left;
+        border-right: 2px solid #000; box-sizing: border-box;
+        position: relative; overflow: hidden; background: black;
+    }
+    .stream-img { 
+        width: 100%; height: 100%; 
+        object-fit: cover;
+    }
+
+    /* --- DATA DASHBOARD --- */
+    #data-container { display: none; padding: 30px; }
+    .data-card { background: #333; padding: 20px; border-radius: 10px; max-width: 400px; margin-bottom: 20px;}
+    .value-row { display: flex; justify-content: space-between; margin: 10px 0; border-bottom: 1px solid #555; }
+    .back-btn { position: absolute; top: 20px; right: 20px; background: red; padding: 10px 20px; color: white; text-decoration: none; border-radius: 5px;}
+  </style>
+</head>
+<body>
+
+  <div id="menu">
+    <h1>VR Telepresence</h1>
+    <p>Dual Camera System</p>
+    <button onclick="startMode('vr')">Start VR Mode</button>
+    <button class="secondary" onclick="startMode('data')">Check Sensors</button>
+  </div>
+
+  <div id="vr-container">
+    <div class="eye" id="left-eye">
+      <img id="img-left" class="stream-img" alt="Left Camera">
+    </div>
+    <div class="eye" id="right-eye">
+      <img id="img-right" class="stream-img" alt="Right Camera">
+    </div>
+    <a href="#" class="back-btn" onclick="location.reload()">Exit</a>
+  </div>
+
+  <div id="data-container">
+    <a href="#" class="back-btn" onclick="location.reload()">Back</a>
+    <div class="data-card">
+      <h2>Phone Gyroscope</h2>
+      <div class="value-row"><span>Alpha (Compass):</span> <span id="val-alpha">0</span></div>
+      <div class="value-row"><span>Beta (Tilt F/B):</span> <span id="val-beta">0</span></div>
+      <div class="value-row"><span>Gamma (Tilt L/R):</span> <span id="val-gamma">0</span></div>
+    </div>
+    <div class="data-card">
+      <h2>Motor Targets</h2>
+      <div class="value-row"><span>Motor 1 (Pan):</span> <span id="val-m1">512</span></div>
+      <div class="value-row"><span>Motor 2 (Tilt):</span> <span id="val-m2">512</span></div>
+      <div class="value-row"><span>Motor 3 (Roll):</span> <span id="val-m3">512</span></div>
+    </div>
+  </div>
+
+  <script>
+    // --- CONFIGURATION ---
+    const PC_IP = '172.30.152.187'; 
+    const PORT = '2600';
+
+    // --- THESE WERE MISSING ---
+    const THROTTLE_MS = 50;  // Send commands at most every 50ms (20 Hz)
+    let lastSentTime = 0;
+
+    function startMode(mode) {
+      if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+        DeviceOrientationEvent.requestPermission()
+          .then(permissionState => {
+            if (permissionState === 'granted') {
+              activateInterface(mode);
+            } else {
+              alert("Permission denied. Gyroscope access is required.");
+            }
+          })
+          .catch(console.error);
+      } else {
+        activateInterface(mode);
+      }
+    }
+
+    function activateInterface(mode) {
+      window.addEventListener('deviceorientation', handleOrientation, true);
+      document.getElementById('menu').style.display = 'none';
+
+      if (mode === 'vr') {
+        document.getElementById('vr-container').style.display = 'block';
+        document.documentElement.requestFullscreen().catch((e)=>{});
+        document.getElementById('img-left').src = `http://${PC_IP}:${PORT}/video_left`;
+        document.getElementById('img-right').src = `http://${PC_IP}:${PORT}/video_right`;
+      } else {
+        document.getElementById('data-container').style.display = 'block';
+      }
+    }
+
+    function handleOrientation(event) {
+        document.getElementById('val-alpha').innerText = event.alpha ? event.alpha.toFixed(1) : 0;
+        document.getElementById('val-beta').innerText = event.beta ? event.beta.toFixed(1) : 0;
+        document.getElementById('val-gamma').innerText = event.gamma ? event.gamma.toFixed(1) : 0;
+
+        const now = Date.now();
+        if (now - lastSentTime > THROTTLE_MS) {
+            
+            // --- MAPPING LOGIC ---
+            
+            // 1. ALPHA (Pan) - 0 to 360 deg → Center at 180 → Motor 512
+            let alpha = event.alpha || 0;
+            let m1 = 512 + ((alpha - 180) * (1023 / 300));
+
+            // 2. BETA (Tilt) - -180 to 180 → Phone flat = 0 → Motor 512
+            let beta = event.beta || 0;
+            let m2 = 512 + (beta * (1023 / 300));
+
+            // 3. GAMMA (Roll) - -90 to 90
+            let gamma = event.gamma || 0;
+            let m3 = 512 + (gamma * (1023 / 300));
+
+            // --- SAFETY CLAMPS (AX-12A range: 0-1023) ---
+            const clamp = (num) => Math.min(Math.max(Math.round(num), 0), 1023);
+            m1 = clamp(m1);
+            m2 = clamp(m2);
+            m3 = clamp(m3);
+
+            // Update dashboard
+            if (document.getElementById('val-m1')) {
+                document.getElementById('val-m1').innerText = m1;
+                document.getElementById('val-m2').innerText = m2;
+                document.getElementById('val-m3').innerText = m3;
+            }
+
+            // --- SEND TO SERVER ---
+            fetch(`http://${PC_IP}:${PORT}/set_pose?a=${m1}&b=${m2}&c=${m3}`, { mode: 'no-cors' })
+                .catch(e => console.log("Connection Error"));
+
+            lastSentTime = now;
+        }
+    }
+  </script>
+</body>
+</html>
