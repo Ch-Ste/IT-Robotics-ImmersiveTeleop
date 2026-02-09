@@ -1,0 +1,943 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <title>VR Telepresence</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#0a0a0f">
+  <meta name="description" content="Stereoscopic VR Telepresence Dual Camera System">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700;900&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --accent: #4facfe; --accent-dark: #007bff;
+      --bg: #0a0a0f; --surface: rgba(255,255,255,0.04);
+      --border: rgba(255,255,255,0.08); --text: #e0e0e0;
+      --text-dim: #888; --danger: #dc3545;
+      --success: #28a745; --warning: #ffc107;
+    }
+
+    body {
+      font-family: 'Inter', sans-serif; background: var(--bg); color: var(--text);
+      overflow: hidden; height: 100vh; width: 100vw;
+      touch-action: none; -webkit-user-select: none; user-select: none;
+    }
+
+    .bg-glow {
+      position: fixed; top: -50%; left: -50%; width: 200%; height: 200%;
+      background:
+        radial-gradient(circle at 30% 40%, rgba(0,123,255,0.08) 0%, transparent 50%),
+        radial-gradient(circle at 70% 60%, rgba(138,43,226,0.06) 0%, transparent 50%);
+      animation: rotateBg 30s linear infinite; z-index: 0; pointer-events: none;
+    }
+    @keyframes rotateBg { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+    /* --- MENU --- */
+    #menu {
+      position: absolute; top: 0; left: 0; width: 100vw; height: 100vh;
+      display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 10;
+    }
+    #menu header { text-align: center; animation: fadeInDown 0.6s ease forwards; }
+    #menu h1 {
+      font-size: 2.8rem; font-weight: 900; letter-spacing: -1px;
+      background: linear-gradient(135deg, var(--accent), #00f2fe);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+      margin-bottom: 6px;
+    }
+    #menu .tagline {
+      font-size: 1rem; color: var(--text-dim); margin-bottom: 50px;
+      letter-spacing: 3px; text-transform: uppercase; font-weight: 300;
+    }
+    .menu-buttons {
+      display: flex; flex-direction: column; gap: 14px; align-items: center;
+      animation: fadeInUp 0.6s ease 0.2s both;
+    }
+    .menu-row { display: flex; gap: 10px; }
+
+    @keyframes fadeInDown { from { opacity:0; transform:translateY(-20px); } to { opacity:1; transform:translateY(0); } }
+    @keyframes fadeInUp { from { opacity:0; transform:translateY(20px); } to { opacity:1; transform:translateY(0); } }
+
+    /* --- BUTTONS --- */
+    button {
+      padding: 16px 40px; font-size: 1rem; font-family: 'Inter', sans-serif;
+      font-weight: 600; cursor: pointer; border: none; border-radius: 12px;
+      transition: all 0.25s ease; min-width: 220px; letter-spacing: 0.4px;
+      min-height: 52px; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    }
+    button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    button:active { transform: scale(0.97); }
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent-dark), #0056e0);
+      color: white; box-shadow: 0 4px 20px rgba(0,123,255,0.35);
+    }
+    .btn-primary:hover { box-shadow: 0 6px 30px rgba(0,123,255,0.5); transform: translateY(-2px); }
+    .btn-secondary {
+      background: var(--surface); color: #ccc; border: 1px solid var(--border); backdrop-filter: blur(10px);
+    }
+    .btn-secondary:hover { background: rgba(255,255,255,0.1); color: #fff; transform: translateY(-2px); }
+    .btn-sm { min-width: unset; padding: 12px 18px; font-size: 0.85rem; min-height: 46px; }
+    .btn-xs { min-width: unset; padding: 8px 14px; font-size: 0.75rem; min-height: 38px; border-radius: 8px; }
+    .btn-danger { background: rgba(220,53,69,0.15); color: #ff6b6b; border: 1px solid rgba(220,53,69,0.3); }
+
+    /* --- SETTINGS --- */
+    #settings-overlay {
+      display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+      background: rgba(0,0,0,0.88); z-index: 100;
+      justify-content: center; align-items: center; backdrop-filter: blur(10px);
+    }
+    #settings-overlay.active { display: flex; }
+    .settings-panel {
+      background: #13131d; border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 20px; padding: 28px; width: 92%; max-width: 460px;
+      max-height: 88vh; overflow-y: auto;
+    }
+    .settings-panel::-webkit-scrollbar { width: 4px; }
+    .settings-panel::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 4px; }
+    .settings-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+    .settings-header h2 { font-size: 1.15rem; }
+    .settings-tabs {
+      display: flex; gap: 3px; margin-bottom: 20px;
+      background: rgba(255,255,255,0.04); border-radius: 10px; padding: 3px;
+    }
+    .settings-tabs button {
+      flex: 1; min-width: unset; padding: 8px 4px; font-size: 0.68rem;
+      background: transparent; color: #888; border-radius: 8px; min-height: 34px;
+      letter-spacing: 0.5px; text-transform: uppercase;
+    }
+    .settings-tabs button.active { background: rgba(79,172,254,0.15); color: var(--accent); }
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+
+    .setting-group { margin-bottom: 16px; }
+    .setting-group label {
+      display: block; font-size: 0.7rem; text-transform: uppercase;
+      letter-spacing: 1.5px; color: var(--accent); margin-bottom: 6px; font-weight: 600;
+    }
+    .setting-group input[type="text"],
+    .setting-group input[type="number"] {
+      width: 100%; padding: 11px 14px; background: rgba(255,255,255,0.05);
+      border: 1px solid var(--border); border-radius: 10px; color: var(--text);
+      font-family: 'Inter', sans-serif; font-size: 0.9rem; transition: border-color 0.3s;
+    }
+    .setting-group input:focus { outline: none; border-color: var(--accent); }
+    .setting-group select {
+      width: 100%; padding: 11px 14px; background: #13131d; border: 1px solid var(--border);
+      border-radius: 10px; color: var(--text); font-family: 'Inter', sans-serif;
+      font-size: 0.9rem; cursor: pointer;
+    }
+    .setting-group select:focus { outline: none; border-color: var(--accent); }
+    .setting-row { display: flex; gap: 10px; }
+    .setting-row .setting-group { flex: 1; }
+    .range-row { display: flex; align-items: center; gap: 10px; }
+    .range-row input[type="range"] { flex: 1; accent-color: var(--accent); height: 6px; }
+    .range-row .range-val {
+      font-size: 0.85rem; font-weight: 600; min-width: 48px;
+      text-align: right; font-variant-numeric: tabular-nums;
+    }
+    .hint { font-size: 0.68rem; color: #555; margin-top: 4px; }
+    .toggle-row {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,0.04);
+    }
+    .toggle-row:last-child { border-bottom: none; }
+    .toggle-label { font-size: 0.85rem; color: #ccc; }
+    .toggle-label small { display: block; font-size: 0.7rem; color: #666; margin-top: 2px; }
+    .toggle {
+      width: 44px; height: 24px; background: rgba(255,255,255,0.12);
+      border-radius: 12px; position: relative; cursor: pointer; transition: background 0.3s; flex-shrink: 0;
+    }
+    .toggle.on { background: var(--accent-dark); }
+    .toggle::after {
+      content: ''; position: absolute; top: 3px; left: 3px;
+      width: 18px; height: 18px; background: #fff; border-radius: 50%; transition: transform 0.3s;
+    }
+    .toggle.on::after { transform: translateX(20px); }
+    .settings-actions { margin-top: 20px; display: flex; gap: 8px; }
+    .settings-actions button { flex: 1; }
+
+    .profile-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+    .profile-item {
+      display: flex; justify-content: space-between; align-items: center;
+      background: rgba(255,255,255,0.04); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 14px; cursor: pointer; transition: all 0.2s;
+    }
+    .profile-item:hover { border-color: rgba(255,255,255,0.15); }
+    .profile-item.active-profile { border-color: var(--accent); background: rgba(79,172,254,0.08); }
+    .profile-item .profile-name { font-size: 0.9rem; font-weight: 600; }
+    .profile-item .profile-ip { font-size: 0.72rem; color: #888; }
+
+    /* --- VR CONTAINER --- */
+    #vr-container {
+      display: none; width: 100vw; height: 100vh; position: relative; touch-action: none;
+    }
+    #vr-container.active { display: flex; flex-direction: row; }
+    .eye {
+      height: 100%; position: relative; overflow: hidden; background: #000;
+      display: flex; justify-content: center; align-items: center; flex: 1;
+    }
+    .eye canvas {
+      position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 2;
+    }
+    .eye video {
+      position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+      object-fit: cover; z-index: 1;
+    }
+    .eye .stream-img {
+      position: absolute; top: 0; left: 0;
+      object-fit: cover; flex-shrink: 0; z-index: 1;
+      transition: filter 0.3s ease;
+    }
+    .cam-overlay {
+      position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+      display: flex; flex-direction: column; justify-content: center;
+      align-items: center; gap: 12px; z-index: 10; pointer-events: none;
+      transition: opacity 0.4s ease; background: rgba(0,0,0,0.5);
+    }
+    .cam-overlay.hidden { opacity: 0; pointer-events: none; }
+    .cam-overlay .spinner {
+      width: 32px; height: 32px; border: 3px solid rgba(255,255,255,0.1);
+      border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .cam-overlay .cam-label { font-size: 0.7rem; color: #999; letter-spacing: 1px; text-transform: uppercase; }
+    .cam-overlay.error .spinner { display: none; }
+    .cam-overlay.error .cam-label { color: #ff6b6b; }
+    .ipd-divider {
+      position: absolute; top: 0; left: 50%; transform: translateX(-50%);
+      height: 100%; background: #000; z-index: 15; pointer-events: none;
+    }
+    .crosshair {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%);
+      width: 24px; height: 24px; z-index: 12; pointer-events: none;
+      opacity: 0; transition: opacity 0.3s;
+    }
+    .crosshair.visible { opacity: 0.35; }
+    .crosshair::before, .crosshair::after {
+      content: ''; position: absolute; background: white; border-radius: 1px;
+    }
+    .crosshair::before { width: 2px; height: 100%; left: 50%; transform: translateX(-50%); }
+    .crosshair::after { height: 2px; width: 100%; top: 50%; transform: translateY(-50%); }
+    .crosshair .dot {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%);
+      width: 4px; height: 4px; background: white; border-radius: 50%;
+    }
+    .vignette {
+      position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+      z-index: 11; pointer-events: none; opacity: 0; transition: opacity 0.3s;
+      background: radial-gradient(ellipse at center, transparent 50%, rgba(0,0,0,0.7) 100%);
+    }
+    .vignette.visible { opacity: 1; }
+
+    /* --- HUD --- */
+    .vr-hud {
+      position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
+      display: flex; gap: 6px; z-index: 50; flex-wrap: wrap; justify-content: center;
+    }
+    .hud-pill {
+      padding: 4px 10px; border-radius: 6px; font-size: 0.62rem; font-weight: 600;
+      backdrop-filter: blur(10px); letter-spacing: 0.3px;
+      display: flex; align-items: center; gap: 4px; transition: all 0.4s ease;
+      background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1); color: #aaa;
+      white-space: nowrap;
+    }
+    .hud-pill.warn { background: rgba(255,193,7,0.12); border-color: rgba(255,193,7,0.25); color: #ffc107; }
+    .hud-pill.danger { background: rgba(220,53,69,0.12); border-color: rgba(220,53,69,0.25); color: #ff6b6b; }
+    .hud-pill.good { background: rgba(40,167,69,0.12); border-color: rgba(40,167,69,0.25); color: #5cdb72; }
+
+    /* --- TOOLBAR --- */
+    .vr-toolbar {
+      position: absolute; top: 14px; left: 14px; display: flex; gap: 6px; z-index: 50;
+      flex-wrap: wrap; max-width: 60%;
+    }
+    .vr-toolbar button {
+      min-width: 48px; min-height: 48px; padding: 10px 12px; font-size: 1rem;
+      background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1);
+      color: #aaa; border-radius: 10px; backdrop-filter: blur(12px); transition: all 0.25s;
+    }
+    .vr-toolbar button:hover { background: rgba(255,255,255,0.12); color: #fff; }
+    .vr-toolbar button.active { background: rgba(79,172,254,0.15); border-color: rgba(79,172,254,0.3); color: var(--accent); }
+    .vr-toolbar button.home-btn {
+      background: rgba(255,165,0,0.12); border-color: rgba(255,165,0,0.25); color: #ffb347;
+    }
+    .vr-toolbar button.home-btn:hover {
+      background: rgba(255,165,0,0.25); color: #ffd280;
+    }
+    .vr-toolbar button.home-btn.flash {
+      background: rgba(255,165,0,0.4); color: #fff;
+    }
+
+    .back-btn {
+      position: absolute; top: 14px; right: 14px;
+      background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1);
+      padding: 12px 20px; color: #aaa; border-radius: 10px;
+      font-size: 0.82rem; font-weight: 600; font-family: 'Inter', sans-serif;
+      z-index: 50; backdrop-filter: blur(12px); transition: all 0.25s; cursor: pointer;
+      min-height: 48px; min-width: 48px; display: flex; align-items: center; justify-content: center;
+      text-decoration: none;
+    }
+    .back-btn:hover { background: rgba(255,60,60,0.15); border-color: rgba(255,60,60,0.3); color: #ff6b6b; }
+    .back-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+    /* --- WS BADGE --- */
+    .ws-badge {
+      position: absolute; bottom: 14px; left: 14px;
+      padding: 5px 12px; border-radius: 6px; font-size: 0.7rem; font-weight: 600;
+      z-index: 50; display: flex; align-items: center; gap: 7px;
+      backdrop-filter: blur(10px); letter-spacing: 0.3px; transition: all 0.4s ease;
+    }
+    .ws-badge .dot { width: 6px; height: 6px; border-radius: 50%; transition: all 0.4s; }
+    .ws-badge[data-state="disconnected"] { background: rgba(220,53,69,0.12); color: #ff6b6b; border: 1px solid rgba(220,53,69,0.25); }
+    .ws-badge[data-state="disconnected"] .dot { background: var(--danger); box-shadow: 0 0 5px var(--danger); }
+    .ws-badge[data-state="connecting"] { background: rgba(255,193,7,0.12); color: #ffc107; border: 1px solid rgba(255,193,7,0.25); }
+    .ws-badge[data-state="connecting"] .dot { background: var(--warning); box-shadow: 0 0 5px var(--warning); animation: pulse 1s ease-in-out infinite; }
+    .ws-badge[data-state="connected"] { background: rgba(40,167,69,0.12); color: #5cdb72; border: 1px solid rgba(40,167,69,0.25); }
+    .ws-badge[data-state="connected"] .dot { background: var(--success); box-shadow: 0 0 5px var(--success); }
+    .ws-badge[data-state="failed"] { background: rgba(220,53,69,0.15); color: #ff6b6b; border: 1px solid rgba(220,53,69,0.3); cursor: pointer; }
+    .ws-badge[data-state="failed"] .dot { background: var(--danger); }
+    .ws-badge.fade-out { opacity: 0; transform: translateY(8px); pointer-events: none; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+    /* --- TOAST --- */
+    #toast {
+      position: fixed; top: 50%; left: 50%;
+      transform: translate(-50%,-50%) scale(0.92);
+      background: rgba(0,0,0,0.88); border: 1px solid rgba(255,255,255,0.12);
+      color: #fff; padding: 12px 26px; border-radius: 12px; font-size: 0.88rem;
+      font-weight: 600; z-index: 200; opacity: 0; pointer-events: none;
+      backdrop-filter: blur(12px); transition: opacity 0.25s, transform 0.25s;
+      text-align: center; max-width: 300px;
+    }
+    #toast.show { opacity: 1; transform: translate(-50%,-50%) scale(1); }
+
+    .no-gyro-warning {
+      background: rgba(255,193,7,0.08); border: 1px solid rgba(255,193,7,0.25);
+      color: #ffc107; padding: 10px 18px; border-radius: 10px; font-size: 0.82rem;
+      margin-top: 18px; text-align: center; max-width: 300px; display: none;
+    }
+
+    /* --- DEBUG --- */
+    #debug-overlay {
+      display: none; position: fixed; bottom: 50px; right: 14px;
+      background: rgba(0,0,0,0.92); border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 12px; padding: 14px 18px; z-index: 90;
+      font-size: 0.62rem; font-family: 'Inter', monospace; color: #aaa;
+      min-width: 210px; backdrop-filter: blur(10px); max-height: 50vh; overflow-y: auto;
+    }
+    #debug-overlay.active { display: block; }
+    #debug-overlay h3 {
+      font-size: 0.62rem; text-transform: uppercase; letter-spacing: 1.5px;
+      color: var(--accent); margin-bottom: 8px; margin-top: 10px;
+    }
+    #debug-overlay h3:first-child { margin-top: 0; }
+    .debug-row { display: flex; justify-content: space-between; padding: 2px 0; border-bottom: 1px solid rgba(255,255,255,0.03); }
+    .debug-row .dl { color: #666; }
+    .debug-row .dv { color: #ccc; font-variant-numeric: tabular-nums; text-align: right; }
+
+    /* --- DATA DASHBOARD --- */
+    #data-container {
+      display: none; padding: 36px 28px; max-width: 480px;
+      margin: 0 auto; position: relative; z-index: 5; height: 100vh; overflow-y: auto;
+    }
+    #data-container header { margin-bottom: 26px; }
+    #data-container h1 { font-size: 1.5rem; font-weight: 700; margin-bottom: 4px; }
+    #data-container .subtitle { color: var(--text-dim); font-size: 0.82rem; letter-spacing: 1px; text-transform: uppercase; }
+    .data-card {
+      background: var(--surface); border: 1px solid var(--border);
+      backdrop-filter: blur(20px); padding: 22px; border-radius: 14px;
+      margin-bottom: 16px; transition: border-color 0.3s;
+    }
+    .data-card:hover { border-color: rgba(255,255,255,0.15); }
+    .data-card h2 {
+      font-size: 0.7rem; text-transform: uppercase; letter-spacing: 2px;
+      color: var(--accent); margin-bottom: 14px; font-weight: 600;
+    }
+    .value-row {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.04);
+    }
+    .value-row:last-child { border-bottom: none; }
+    .value-row .label { font-size: 0.85rem; color: #999; }
+    .value-row .value {
+      font-size: 1.05rem; font-weight: 600; font-variant-numeric: tabular-nums;
+      color: #fff; min-width: 55px; text-align: right;
+    }
+    .data-footer { color: var(--text-dim); font-size: 0.78rem; margin-top: 10px; line-height: 1.5; }
+
+    /* --- ROTATE HINT --- */
+    .rotate-hint {
+      display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+      background: rgba(0,0,0,0.94); z-index: 40;
+      justify-content: center; align-items: center; flex-direction: column;
+      gap: 14px; color: #aaa; font-size: 1rem; text-align: center; padding: 80px 20px 20px;
+    }
+    .rotate-hint .icon { font-size: 2.5rem; animation: rotateHint 2s ease-in-out infinite; }
+    @keyframes rotateHint { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(90deg); } }
+    @media (orientation: portrait) { #vr-container .rotate-hint { display: flex; } }
+    @media (orientation: landscape) { #vr-container .rotate-hint { display: none; } }
+
+    .fade-in { animation: fadeIn 0.5s ease forwards; }
+    @keyframes fadeIn { from { opacity:0; transform:translateY(12px); } to { opacity:1; transform:translateY(0); } }
+
+    .snapshot-flash {
+      position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+      background: white; z-index: 300; opacity: 0; pointer-events: none; transition: opacity 0.1s;
+    }
+    .snapshot-flash.fire { opacity: 0.5; }
+    #snapshot-link { display: none; }
+  </style>
+</head>
+<body>
+
+<div class="bg-glow" aria-hidden="true"></div>
+<div id="toast" role="alert" aria-live="polite"></div>
+<div class="snapshot-flash" id="snapshot-flash"></div>
+<a id="snapshot-link" download="vr-snapshot.png"></a>
+
+<!-- ===== SETTINGS ===== -->
+<div id="settings-overlay" role="dialog" aria-label="Settings">
+  <div class="settings-panel">
+    <div class="settings-header">
+      <h2>⚙️ Settings</h2>
+      <button class="btn-secondary btn-xs" onclick="closeSettings()">✕</button>
+    </div>
+    <div class="settings-tabs">
+      <button class="active" onclick="switchTab(this,'connection')">Network</button>
+      <button onclick="switchTab(this,'display')">Display</button>
+      <button onclick="switchTab(this,'motion')">Motion</button>
+      <button onclick="switchTab(this,'lens')">Lens</button>
+      <button onclick="switchTab(this,'profiles')">Profiles</button>
+    </div>
+
+    <!-- NETWORK -->
+    <div class="tab-content active" id="tab-connection">
+      <section class="setting-group">
+        <label>Server IP</label>
+        <input type="text" id="set-ip" placeholder="172.30.146.53">
+      </section>
+      <div class="setting-row">
+        <section class="setting-group"><label>Camera Port</label><input type="number" id="set-cam-port" placeholder="2600"></section>
+        <section class="setting-group"><label>Servo WS Port</label><input type="number" id="set-ws-port" placeholder="2601"></section>
+      </div>
+      <section class="setting-group">
+        <label>WebRTC Signaling Port</label>
+        <input type="number" id="set-rtc-port" placeholder="2602">
+        <p class="hint">Leave empty to use MJPEG fallback</p>
+      </section>
+      <section class="setting-group">
+        <label>Streaming Mode</label>
+        <select id="set-stream-mode">
+          <option value="auto">Auto (WebRTC → MJPEG)</option>
+          <option value="webrtc">WebRTC Only</option>
+          <option value="mjpeg">MJPEG Only</option>
+        </select>
+      </section>
+      <section class="setting-group">
+        <label>Adaptive Quality</label>
+        <div class="toggle-row">
+          <span class="toggle-label">Auto-adjust quality<small>Switches resolution based on network</small></span>
+          <div class="toggle on" id="toggle-adaptive" onclick="toggleEl(this)"></div>
+        </div>
+      </section>
+      <section class="setting-group">
+        <label>Preferred Quality</label>
+        <select id="set-quality">
+          <option value="auto" selected>Auto</option>
+          <option value="low">Low (320p)</option>
+          <option value="medium">Medium (480p)</option>
+          <option value="high">High (720p)</option>
+          <option value="ultra">Ultra (1080p)</option>
+        </select>
+      </section>
+      <section class="setting-group">
+        <label>Send Rate</label>
+        <div class="range-row">
+          <input type="range" id="set-send-rate" min="10" max="50" value="20" step="5">
+          <span class="range-val" id="send-rate-val">20 Hz</span>
+        </div>
+      </section>
+    </div>
+
+    <!-- DISPLAY -->
+    <div class="tab-content" id="tab-display">
+      <section class="setting-group">
+        <label>Camera Rotation</label>
+        <select id="set-rotation">
+          <option value="0">0°</option><option value="90" selected>90°</option>
+          <option value="180">180°</option><option value="270">270°</option>
+        </select>
+      </section>
+      <section class="setting-group">
+        <label>IPD Offset</label>
+        <div class="range-row">
+          <input type="range" id="set-ipd" min="0" max="40" value="3">
+          <span class="range-val" id="ipd-val">3px</span>
+        </div>
+      </section>
+      <section class="setting-group">
+        <label>Brightness</label>
+        <div class="range-row">
+          <input type="range" id="set-brightness" min="50" max="300" value="100" step="10">
+          <span class="range-val" id="brightness-val">100%</span>
+        </div>
+      </section>
+      <section class="setting-group">
+        <label>Comfort</label>
+        <div class="toggle-row">
+          <span class="toggle-label">Crosshair<small>Center reticle</small></span>
+          <div class="toggle" id="toggle-crosshair" onclick="toggleEl(this)"></div>
+        </div>
+        <div class="toggle-row">
+          <span class="toggle-label">Vignette<small>Edge darkening</small></span>
+          <div class="toggle" id="toggle-vignette" onclick="toggleEl(this)"></div>
+        </div>
+        <div class="toggle-row">
+          <span class="toggle-label">Night Vision<small>Low-light boost</small></span>
+          <div class="toggle" id="toggle-nightvision" onclick="toggleEl(this)"></div>
+        </div>
+      </section>
+    </div>
+
+    <!-- MOTION -->
+    <div class="tab-content" id="tab-motion">
+      <section class="setting-group">
+        <label>Sensitivity</label>
+        <div class="range-row">
+          <input type="range" id="set-sensitivity" min="30" max="200" value="100" step="5">
+          <span class="range-val" id="sensitivity-val">1.0×</span>
+        </div>
+      </section>
+      <section class="setting-group">
+        <label>Deadzone</label>
+        <div class="range-row">
+          <input type="range" id="set-deadzone" min="0" max="15" value="2">
+          <span class="range-val" id="deadzone-val">2°</span>
+        </div>
+      </section>
+      <section class="setting-group">
+        <label>Smoothing</label>
+        <div class="range-row">
+          <input type="range" id="set-smoothing" min="0" max="95" value="40" step="5">
+          <span class="range-val" id="smoothing-val">40%</span>
+        </div>
+      </section>
+      <section class="setting-group">
+        <label>Servo Limits</label>
+        <div class="setting-row">
+          <div class="setting-group"><label style="font-size:0.6rem;color:#999">Pan Min</label><input type="number" id="set-pan-min" value="0" min="0" max="180"></div>
+          <div class="setting-group"><label style="font-size:0.6rem;color:#999">Pan Max</label><input type="number" id="set-pan-max" value="180" min="0" max="180"></div>
+        </div>
+        <div class="setting-row">
+          <div class="setting-group"><label style="font-size:0.6rem;color:#999">Tilt Min</label><input type="number" id="set-tilt-min" value="0" min="0" max="180"></div>
+          <div class="setting-group"><label style="font-size:0.6rem;color:#999">Tilt Max</label><input type="number" id="set-tilt-max" value="180" min="0" max="180"></div>
+        </div>
+      </section>
+      <section class="setting-group">
+        <label>Home Position</label>
+        <p class="hint" style="margin-bottom:8px">Servo angles when you press the Home button</p>
+        <div class="setting-row">
+          <div class="setting-group"><label style="font-size:0.6rem;color:#999">Home Pan</label><input type="number" id="set-home-pan" value="90" min="0" max="180"></div>
+          <div class="setting-group"><label style="font-size:0.6rem;color:#999">Home Tilt</label><input type="number" id="set-home-tilt" value="90" min="0" max="180"></div>
+        </div>
+      </section>
+      <section class="setting-group">
+        <div class="toggle-row">
+          <span class="toggle-label">Return to Center<small>Send home position on disconnect</small></span>
+          <div class="toggle on" id="toggle-return-center" onclick="toggleEl(this)"></div>
+        </div>
+      </section>
+    </div>
+
+    <!-- LENS -->
+    <div class="tab-content" id="tab-lens">
+      <section class="setting-group">
+        <div class="toggle-row">
+          <span class="toggle-label">Barrel Distortion<small>Counteracts lens curvature</small></span>
+          <div class="toggle" id="toggle-barrel" onclick="toggleEl(this)"></div>
+        </div>
+      </section>
+      <section class="setting-group">
+        <label>Strength (K1)</label>
+        <div class="range-row">
+          <input type="range" id="set-barrel-k1" min="-100" max="100" value="30">
+          <span class="range-val" id="barrel-k1-val">0.30</span>
+        </div>
+      </section>
+      <section class="setting-group">
+        <label>Fine Tune (K2)</label>
+        <div class="range-row">
+          <input type="range" id="set-barrel-k2" min="-50" max="50" value="10">
+          <span class="range-val" id="barrel-k2-val">0.10</span>
+        </div>
+      </section>
+      <section class="setting-group">
+        <label>Chromatic Aberration</label>
+        <div class="range-row">
+          <input type="range" id="set-chroma" min="0" max="30" value="0">
+          <span class="range-val" id="chroma-val">0.00</span>
+        </div>
+      </section>
+      <section class="setting-group">
+        <label>Lens Center X</label>
+        <div class="range-row">
+          <input type="range" id="set-lens-cx" min="-20" max="20" value="0">
+          <span class="range-val" id="lens-cx-val">0%</span>
+        </div>
+      </section>
+      <section class="setting-group">
+        <label>Lens Center Y</label>
+        <div class="range-row">
+          <input type="range" id="set-lens-cy" min="-20" max="20" value="0">
+          <span class="range-val" id="lens-cy-val">0%</span>
+        </div>
+      </section>
+      <section class="setting-group">
+        <label>Presets</label>
+        <div class="setting-row" style="flex-wrap:wrap; gap:6px;">
+          <button class="btn-secondary btn-xs" onclick="applyLensPreset('none')">None</button>
+          <button class="btn-secondary btn-xs" onclick="applyLensPreset('cardboard')">Cardboard</button>
+          <button class="btn-secondary btn-xs" onclick="applyLensPreset('bobo')">BoboVR</button>
+          <button class="btn-secondary btn-xs" onclick="applyLensPreset('heavy')">Strong</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- PROFILES -->
+    <div class="tab-content" id="tab-profiles">
+      <section class="setting-group">
+        <label>Saved Profiles</label>
+        <div class="profile-list" id="profile-list"></div>
+        <div class="setting-row" style="margin-top:8px;">
+          <input type="text" id="new-profile-name" placeholder="Profile name…" style="flex:1;">
+          <button class="btn-secondary btn-xs" onclick="saveProfile()">Save</button>
+        </div>
+      </section>
+    </div>
+
+    <div class="settings-actions">
+      <button class="btn-secondary" onclick="resetSettings()">Reset</button>
+      <button class="btn-primary" onclick="saveSettings()">Save & Apply</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== MENU ===== -->
+<main id="menu">
+  <header>
+    <h1>VR Telepresence</h1>
+    <p class="tagline">Dual Camera System</p>
+  </header>
+  <nav class="menu-buttons" aria-label="Main">
+    <button class="btn-primary" onclick="startMode('vr')">🥽 Start VR Mode</button>
+    <button class="btn-secondary" onclick="startMode('data')">📊 Check Sensors</button>
+    <div class="menu-row">
+      <button class="btn-secondary btn-sm" onclick="openSettings()">⚙️ Settings</button>
+      <button class="btn-secondary btn-sm" onclick="startMode('desktop')">🖥️ Desktop</button>
+    </div>
+  </nav>
+  <div class="no-gyro-warning" id="no-gyro-warning" role="alert">
+    ⚠️ No gyroscope detected. Use Desktop Mode.
+  </div>
+</main>
+
+<!-- ===== VR VIEW ===== -->
+<section id="vr-container" aria-label="VR view">
+  <button class="back-btn" onclick="exitVR()">✕ Exit</button>
+
+  <div class="vr-toolbar">
+    <button onclick="goHome()" id="btn-home" class="home-btn" aria-label="Home position" title="Home Position (Center Servos)">🏠</button>
+    <button onclick="toggleFeature('nightvision')" id="btn-nv" title="Night Vision">🌙</button>
+    <button onclick="toggleFeature('crosshair')" id="btn-ch" title="Crosshair">⊕</button>
+    <button onclick="toggleFeature('vignette')" id="btn-vig" title="Vignette">◐</button>
+    <button onclick="toggleFeature('barrel')" id="btn-barrel" title="Barrel Distortion">🔘</button>
+    <button onclick="takeSnapshot()" title="Screenshot">📸</button>
+    <button onclick="cycleQuality()" id="btn-quality" title="Quality">🎞️</button>
+    <button onclick="toggleDebug()" id="btn-debug" title="Debug">🐛</button>
+    <button onclick="openSettings()" title="Settings">⚙️</button>
+  </div>
+
+  <div id="ws-status" class="ws-badge" data-state="disconnected" role="status" aria-live="polite">
+    <span class="dot"></span><span class="text">Disconnected</span>
+  </div>
+
+  <div class="vr-hud">
+    <div class="hud-pill" id="hud-battery">🔋 <span id="battery-val">--%</span></div>
+    <div class="hud-pill" id="hud-latency">📡 <span id="latency-val">--ms</span></div>
+    <div class="hud-pill" id="hud-fps">🎞️ <span id="fps-val">--fps</span></div>
+    <div class="hud-pill" id="hud-quality">📶 <span id="quality-val">--</span></div>
+    <div class="hud-pill" id="hud-servo">🎯 <span id="servo-hud-val">90/90</span></div>
+    <div class="hud-pill" id="hud-stream">🔗 <span id="stream-val">--</span></div>
+  </div>
+
+  <div id="debug-overlay">
+    <h3>Gyroscope</h3>
+    <div class="debug-row"><span class="dl">Alpha</span><span class="dv" id="dbg-alpha">0</span></div>
+    <div class="debug-row"><span class="dl">Beta</span><span class="dv" id="dbg-beta">0</span></div>
+    <div class="debug-row"><span class="dl">Gamma</span><span class="dv" id="dbg-gamma">0</span></div>
+    <h3>Servo</h3>
+    <div class="debug-row"><span class="dl">Raw Pan</span><span class="dv" id="dbg-rpan">90</span></div>
+    <div class="debug-row"><span class="dl">Raw Tilt</span><span class="dv" id="dbg-rtilt">90</span></div>
+    <div class="debug-row"><span class="dl">Smooth Pan</span><span class="dv" id="dbg-span">90</span></div>
+    <div class="debug-row"><span class="dl">Smooth Tilt</span><span class="dv" id="dbg-stilt">90</span></div>
+    <h3>Network</h3>
+    <div class="debug-row"><span class="dl">WS State</span><span class="dv" id="dbg-wsstate">closed</span></div>
+    <div class="debug-row"><span class="dl">Reconnects</span><span class="dv" id="dbg-reconn">0</span></div>
+    <div class="debug-row"><span class="dl">Msgs/sec</span><span class="dv" id="dbg-msgrate">0</span></div>
+    <div class="debug-row"><span class="dl">Latency</span><span class="dv" id="dbg-latency">--</span></div>
+    <h3>WebRTC</h3>
+    <div class="debug-row"><span class="dl">State</span><span class="dv" id="dbg-rtcstate">--</span></div>
+    <div class="debug-row"><span class="dl">Bitrate</span><span class="dv" id="dbg-bitrate">--</span></div>
+    <div class="debug-row"><span class="dl">Resolution</span><span class="dv" id="dbg-resolution">--</span></div>
+    <div class="debug-row"><span class="dl">Codec</span><span class="dv" id="dbg-codec">--</span></div>
+    <div class="debug-row"><span class="dl">Pkt Loss</span><span class="dv" id="dbg-pktloss">0</span></div>
+    <div class="debug-row"><span class="dl">Jitter</span><span class="dv" id="dbg-jitter">--</span></div>
+    <h3>Barrel</h3>
+    <div class="debug-row"><span class="dl">Active</span><span class="dv" id="dbg-barrel">no</span></div>
+    <div class="debug-row"><span class="dl">K1/K2</span><span class="dv" id="dbg-k1k2">--</span></div>
+    <div class="debug-row"><span class="dl">Render FPS</span><span class="dv" id="dbg-renderfps">--</span></div>
+    <div style="margin-top:10px;">
+      <button class="btn-secondary btn-xs" onclick="downloadLog()" style="width:100%">📥 Log</button>
+    </div>
+  </div>
+
+  <div class="rotate-hint">
+    <div class="icon">📱</div>
+    <p>Rotate to <strong>landscape</strong></p>
+  </div>
+
+  <div class="ipd-divider" id="ipd-divider"></div>
+
+  <div class="eye" id="left-eye">
+    <div class="vignette" id="vig-left"></div>
+    <div class="crosshair" id="ch-left"><div class="dot"></div></div>
+    <div class="cam-overlay" id="cam-overlay-left"><div class="spinner"></div><span class="cam-label">Connecting left…</span></div>
+    <canvas id="canvas-left"></canvas>
+    <video id="video-left" autoplay playsinline muted></video>
+    <img id="img-left" class="stream-img" alt="Left">
+  </div>
+  <div class="eye" id="right-eye">
+    <div class="vignette" id="vig-right"></div>
+    <div class="crosshair" id="ch-right"><div class="dot"></div></div>
+    <div class="cam-overlay" id="cam-overlay-right"><div class="spinner"></div><span class="cam-label">Connecting right…</span></div>
+    <canvas id="canvas-right"></canvas>
+    <video id="video-right" autoplay playsinline muted></video>
+    <img id="img-right" class="stream-img" alt="Right">
+  </div>
+</section>
+
+<!-- ===== DESKTOP MODE ===== -->
+<section id="desktop-container" style="display:none; width:100vw; height:100vh; position:relative; background:#000;">
+  <button class="back-btn" onclick="location.reload()">✕ Back</button>
+  <div style="display:flex; width:100%; height:100%;">
+    <div style="flex:1; position:relative; border-right:1px solid #222;">
+      <video id="desktop-video-left" autoplay playsinline muted style="width:100%;height:100%;object-fit:contain;"></video>
+      <img id="desktop-img-left" style="width:100%;height:100%;object-fit:contain;position:absolute;top:0;left:0;" alt="Left">
+    </div>
+    <div style="flex:1; position:relative;">
+      <video id="desktop-video-right" autoplay playsinline muted style="width:100%;height:100%;object-fit:contain;"></video>
+      <img id="desktop-img-right" style="width:100%;height:100%;object-fit:contain;position:absolute;top:0;left:0;" alt="Right">
+    </div>
+  </div>
+  <div style="position:absolute;bottom:14px;left:50%;transform:translateX(-50%);font-size:0.75rem;color:#666;">Click & drag to pan/tilt</div>
+</section>
+
+<!-- ===== SENSORS ===== -->
+<section id="data-container" aria-label="Sensors">
+  <button class="back-btn" onclick="location.reload()">✕ Back</button>
+  <header><h1>Sensor Dashboard</h1><p class="subtitle">Live telemetry</p></header>
+  <article class="data-card fade-in">
+    <h2>📱 Gyroscope</h2>
+    <div class="value-row"><span class="label">Alpha</span><span class="value" id="val-alpha">0</span></div>
+    <div class="value-row"><span class="label">Beta</span><span class="value" id="val-beta">0</span></div>
+    <div class="value-row"><span class="label">Gamma</span><span class="value" id="val-gamma">0</span></div>
+  </article>
+  <article class="data-card fade-in" style="animation-delay:0.1s;">
+    <h2>⚙️ Servo</h2>
+    <div class="value-row"><span class="label">Pan</span><span class="value" id="val-pan">90°</span></div>
+    <div class="value-row"><span class="label">Tilt</span><span class="value" id="val-tilt">90°</span></div>
+  </article>
+  <p class="data-footer">Double-tap to recenter. Home button returns to ${config.homePan}°/${config.homeTilt}°.</p>
+</section>
+
+<!-- ===== BARREL DISTORTION SHADERS ===== -->
+<script id="barrel-vs" type="x-shader/x-vertex">
+  attribute vec2 aPosition;
+  attribute vec2 aTexCoord;
+  varying vec2 vTexCoord;
+  void main() {
+    vTexCoord = aTexCoord;
+    gl_Position = vec4(aPosition, 0.0, 1.0);
+  }
+</script>
+<script id="barrel-fs" type="x-shader/x-fragment">
+  precision mediump float;
+  varying vec2 vTexCoord;
+  uniform sampler2D uTexture;
+  uniform float uK1;
+  uniform float uK2;
+  uniform float uChroma;
+  uniform vec2 uCenter;
+
+  vec2 distort(vec2 coord, float k1, float k2) {
+    vec2 d = coord - uCenter;
+    float r2 = dot(d, d);
+    float r4 = r2 * r2;
+    float factor = 1.0 + k1 * r2 + k2 * r4;
+    return uCenter + d * factor;
+  }
+
+  void main() {
+    if (uK1 == 0.0 && uK2 == 0.0) {
+      gl_FragColor = texture2D(uTexture, vTexCoord);
+      return;
+    }
+    float chromaR = 1.0 + uChroma;
+    float chromaB = 1.0 - uChroma;
+    vec2 uvR = distort(vTexCoord, uK1 * chromaR, uK2 * chromaR);
+    vec2 uvG = distort(vTexCoord, uK1, uK2);
+    vec2 uvB = distort(vTexCoord, uK1 * chromaB, uK2 * chromaB);
+    float inBounds = step(0.0, uvG.x) * step(uvG.x, 1.0) * step(0.0, uvG.y) * step(uvG.y, 1.0);
+    float r = texture2D(uTexture, clamp(uvR, 0.0, 1.0)).r;
+    float g = texture2D(uTexture, clamp(uvG, 0.0, 1.0)).g;
+    float b = texture2D(uTexture, clamp(uvB, 0.0, 1.0)).b;
+    gl_FragColor = vec4(r, g, b, 1.0) * inBounds;
+  }
+</script>
+
+<script>
+// =====================================================================
+//  CONFIG
+// =====================================================================
+const DEFAULTS = {
+  ip:'172.30.146.53', camPort:'2600', wsPort:'2601', rtcPort:'2602',
+  streamMode:'auto', adaptiveQuality:true, quality:'auto',
+  rotation:90, ipd:3, brightness:100,
+  sensitivity:100, deadzone:2, smoothing:40,
+  panMin:0, panMax:180, tiltMin:0, tiltMax:180,
+  homePan:90, homeTilt:90,
+  crosshair:false, vignette:false, nightvision:false,
+  returnCenter:true, sendRate:20,
+  barrel:false, barrelK1:30, barrelK2:10, chroma:0, lensCX:0, lensCY:0
+};
+
+function loadConfig() {
+  try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('vr-config')) }; }
+  catch { return { ...DEFAULTS }; }
+}
+function persistConfig() { localStorage.setItem('vr-config', JSON.stringify(config)); }
+let config = loadConfig();
+
+(() => {
+  const p = new URLSearchParams(location.search);
+  if (p.get('ip')) config.ip = p.get('ip');
+  if (p.get('cam')) config.camPort = p.get('cam');
+  if (p.get('ws')) config.wsPort = p.get('ws');
+  if (p.get('rtc')) config.rtcPort = p.get('rtc');
+})();
+
+// =====================================================================
+//  STATE
+// =====================================================================
+let ws = null, initialAlpha = null, wakeLock = null;
+let fadeOutTimer = null, reconnectAttempts = 0;
+const MAX_RECONNECT = 15;
+let smoothPan = 90, smoothTilt = 90, lastSendTime = 0;
+let msgCount = 0, msgRate = 0, sessionStart = Date.now();
+let currentStreamMode = 'none';
+let rtcLeft = null, rtcRight = null;
+let currentQualityIdx = 0;
+const QUALITY_LEVELS = ['auto','low','medium','high','ultra'];
+const QUALITY_LABELS = { auto:'Auto', low:'320p', medium:'480p', high:'720p', ultra:'1080p' };
+let lastBytesReceived = 0, lastStatsTime = 0, currentBitrate = 0;
+let barrelRenderers = { left: null, right: null };
+let barrelActive = false, barrelRAF = null;
+let sessionLog = [];
+let isHoming = false;  // true while smooth-homing to prevent gyro override
+
+// =====================================================================
+//  TOAST
+// =====================================================================
+let toastTimer = null;
+function showToast(msg, dur = 1500) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), dur);
+}
+
+// =====================================================================
+//  HOME POSITION
+// =====================================================================
+let homeAnimFrame = null;
+
+function goHome() {
+  if (!ws || ws.readyState !== WebSocket.OPEN) {
+    showToast('⚠️ Not connected');
+    return;
+  }
+
+  isHoming = true;
+
+  // Visual feedback on button
+  const btn = document.getElementById('btn-home');
+  btn.classList.add('flash');
+  setTimeout(() => btn.classList.remove('flash'), 400);
+
+  const targetPan = config.homePan;
+  const targetTilt = config.homeTilt;
+  const startPan = smoothPan;
+  const startTilt = smoothTilt;
+  const duration = 500; // ms to reach home
+  const startTime = performance.now();
+
+  // Reset gyro reference so view stays centered after homing
+  initialAlpha = null;
+
+  cancelAnimationFrame(homeAnimFrame);
+
+  function animateHome(now) {
+    const elapsed = now - startTime;
+    const progress = Math.min(elapsed / duration, 1);
+    // Ease out cubic
+    const ease = 1 - Math.pow(1 - progress, 3);
+
+    smoothPan = Math.round(startPan + (targetPan - startPan) * ease);
+    smoothTilt = Math.round(startTilt + (targetTilt - startTilt) * ease);
+
+    // Clamp
+    smoothPan = Math.max(config.panMin, Math.min(config.panMax, smoothPan));
+    smoothTilt = Math.max(config.tiltMin, Math.min(config.tiltMax, smoothTilt));
+
+    // Send to servo
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ pan: smoothPan, tilt: smoothTilt }));
+      msgCount++;
+    }
+
+    // Update HUD
+    updateServoDisplay(smoothPan, smoothTilt);
+
+    if (progress < 1) {
+      homeAnimFrame = requestAnimationFrame(animateHome);
+    } else {
+      isHoming = false;
+      showToast(`🏠 Home (${targetPan}°/${targetTilt}°)`);
+      logEvent('home', { pan: targetPan, tilt: targetTilt });
+    }
+  }
+
+  homeAnimFrame = requestAnimationFrame(animateHome);
+}
+
+function sendHomeImmediate() {
+  // Used on disconnect — no animation, just send immediately
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ pan: config.homePan, tilt: config.homeTilt }));
+  }
+}
+
+function updateServoDisplay(pan, tilt) {
+  document.getElementById('val-pan').innerText = pan + '°';
+  document.getElementById('val-tilt').innerText = tilt + '°';
+  document.getElementById('servo-hud
