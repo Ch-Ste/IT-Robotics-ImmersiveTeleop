@@ -1,0 +1,1302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <title>Stereoscopic VR Viewer</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#0a0a0f">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background: #0a0a0f;
+      color: #e0e0e0;
+      overflow: hidden;
+      height: 100vh;
+      width: 100vw;
+      touch-action: none;
+    }
+
+    /* --- ANIMATED BACKGROUND --- */
+    .bg-glow {
+      position: fixed; top: -50%; left: -50%;
+      width: 200%; height: 200%;
+      background:
+        radial-gradient(circle at 30% 40%, rgba(0, 123, 255, 0.08) 0%, transparent 50%),
+        radial-gradient(circle at 70% 60%, rgba(138, 43, 226, 0.06) 0%, transparent 50%);
+      animation: rotateBg 30s linear infinite;
+      z-index: 0;
+      pointer-events: none;
+    }
+    @keyframes rotateBg {
+      from { transform: rotate(0deg); }
+      to   { transform: rotate(360deg); }
+    }
+
+    /* --- MENU STYLES --- */
+    #menu {
+      position: absolute; top: 0; left: 0; width: 100vw; height: 100vh;
+      display: flex; flex-direction: column; justify-content: center; align-items: center;
+      z-index: 10;
+    }
+    #menu header {
+      text-align: center;
+      animation: fadeInDown 0.6s ease forwards;
+    }
+    #menu h1 {
+      font-size: 2.8rem;
+      font-weight: 700;
+      letter-spacing: -1px;
+      background: linear-gradient(135deg, #4facfe, #00f2fe);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      margin-bottom: 6px;
+    }
+    #menu p {
+      font-size: 1rem;
+      color: #888;
+      margin-bottom: 50px;
+      letter-spacing: 3px;
+      text-transform: uppercase;
+      font-weight: 300;
+    }
+
+    .menu-buttons {
+      display: flex; flex-direction: column; gap: 16px; align-items: center;
+      animation: fadeInUp 0.6s ease 0.2s both;
+    }
+
+    @keyframes fadeInDown {
+      from { opacity: 0; transform: translateY(-20px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes fadeInUp {
+      from { opacity: 0; transform: translateY(20px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    button {
+      padding: 18px 50px;
+      font-size: 1.05rem;
+      font-family: 'Inter', sans-serif;
+      font-weight: 600;
+      cursor: pointer;
+      border: none;
+      border-radius: 12px;
+      transition: all 0.3s ease;
+      min-width: 260px;
+      letter-spacing: 0.5px;
+      min-height: 56px;
+    }
+    button:focus-visible {
+      outline: 2px solid #4facfe;
+      outline-offset: 3px;
+    }
+    button.primary {
+      background: linear-gradient(135deg, #007bff, #0056e0);
+      color: white;
+      box-shadow: 0 4px 20px rgba(0, 123, 255, 0.35);
+    }
+    button.primary:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 30px rgba(0, 123, 255, 0.5);
+    }
+    button.primary:active { transform: translateY(0); }
+
+    button.secondary {
+      background: rgba(255, 255, 255, 0.06);
+      color: #ccc;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      backdrop-filter: blur(10px);
+    }
+    button.secondary:hover {
+      background: rgba(255, 255, 255, 0.12);
+      color: white;
+      transform: translateY(-2px);
+    }
+    button.secondary:active { transform: translateY(0); }
+
+    button.icon-btn {
+      min-width: unset;
+      padding: 12px 18px;
+      font-size: 0.85rem;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* --- SETTINGS PANEL --- */
+    #settings-overlay {
+      display: none;
+      position: fixed; top: 0; left: 0;
+      width: 100vw; height: 100vh;
+      background: rgba(0,0,0,0.85);
+      z-index: 100;
+      justify-content: center;
+      align-items: center;
+      backdrop-filter: blur(8px);
+    }
+    #settings-overlay.active { display: flex; }
+
+    .settings-panel {
+      background: #1a1a24;
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 20px;
+      padding: 30px;
+      width: 90%;
+      max-width: 420px;
+      max-height: 85vh;
+      overflow-y: auto;
+    }
+    .settings-panel h2 {
+      font-size: 1.2rem;
+      margin-bottom: 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .settings-panel h2 button {
+      min-width: unset;
+      padding: 6px 14px;
+      font-size: 0.8rem;
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.12);
+      color: #ccc;
+      border-radius: 8px;
+    }
+    .setting-group {
+      margin-bottom: 20px;
+    }
+    .setting-group label {
+      display: block;
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 1.5px;
+      color: #4facfe;
+      margin-bottom: 8px;
+      font-weight: 600;
+    }
+    .setting-group input[type="text"],
+    .setting-group input[type="number"] {
+      width: 100%;
+      padding: 12px 14px;
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 10px;
+      color: #e0e0e0;
+      font-family: 'Inter', sans-serif;
+      font-size: 0.95rem;
+      transition: border-color 0.3s;
+    }
+    .setting-group input:focus {
+      outline: none;
+      border-color: #4facfe;
+    }
+    .setting-group select {
+      width: 100%;
+      padding: 12px 14px;
+      background: #1a1a24;
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 10px;
+      color: #e0e0e0;
+      font-family: 'Inter', sans-serif;
+      font-size: 0.95rem;
+      cursor: pointer;
+    }
+    .setting-group select:focus {
+      outline: none;
+      border-color: #4facfe;
+    }
+    .setting-row {
+      display: flex; gap: 12px;
+    }
+    .setting-row .setting-group { flex: 1; }
+
+    .range-row {
+      display: flex; align-items: center; gap: 12px;
+    }
+    .range-row input[type="range"] {
+      flex: 1;
+      accent-color: #4facfe;
+      height: 6px;
+    }
+    .range-row .range-val {
+      font-size: 0.9rem;
+      font-weight: 600;
+      min-width: 36px;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+    .setting-group .hint {
+      font-size: 0.7rem;
+      color: #666;
+      margin-top: 4px;
+    }
+
+    .settings-actions {
+      margin-top: 24px;
+      display: flex; gap: 10px;
+    }
+    .settings-actions button {
+      flex: 1;
+    }
+
+    /* --- VR SPLIT SCREEN --- */
+    #vr-container {
+      display: none;
+      width: 100vw;
+      height: 100vh;
+      position: relative;
+      touch-action: none;
+    }
+    #vr-container.active {
+      display: flex;
+      flex-direction: row;
+    }
+
+    .eye {
+      height: 100%;
+      position: relative;
+      overflow: hidden;
+      background: #000;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      flex: 1;
+    }
+    .eye:first-child { border-right: 1.5px solid #000; }
+    .eye:last-child  { border-left: 1.5px solid #000; }
+
+    .stream-img {
+      width: 100vh;
+      height: 50vw;
+      min-width: 100vh;
+      min-height: 50vw;
+      object-fit: cover;
+      flex-shrink: 0;
+      /* rotation applied via JS based on setting */
+    }
+
+    /* Camera loading / error overlays */
+    .cam-overlay {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      gap: 12px;
+      z-index: 5;
+      pointer-events: none;
+      transition: opacity 0.4s ease;
+    }
+    .cam-overlay.hidden { opacity: 0; pointer-events: none; }
+    .cam-overlay .spinner {
+      width: 36px; height: 36px;
+      border: 3px solid rgba(255,255,255,0.1);
+      border-top-color: #4facfe;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+    .cam-overlay .cam-label {
+      font-size: 0.75rem;
+      color: #666;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+    }
+    .cam-overlay.error .spinner { display: none; }
+    .cam-overlay.error .cam-label { color: #ff6b6b; }
+
+    /* --- IPD (eye spacing) divider --- */
+    .ipd-divider {
+      position: absolute;
+      top: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      height: 100%;
+      background: #000;
+      z-index: 4;
+      pointer-events: none;
+    }
+
+    /* --- VR HUD overlays --- */
+    .vr-hud {
+      position: absolute;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 10px;
+      z-index: 50;
+    }
+    .hud-pill {
+      padding: 5px 12px;
+      border-radius: 8px;
+      font-size: 0.7rem;
+      font-weight: 600;
+      backdrop-filter: blur(10px);
+      letter-spacing: 0.3px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.4s ease;
+    }
+    .hud-pill.battery {
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.12);
+      color: #ccc;
+    }
+    .hud-pill.battery.low {
+      background: rgba(220, 53, 69, 0.15);
+      border-color: rgba(220, 53, 69, 0.3);
+      color: #ff6b6b;
+    }
+    .hud-pill.latency {
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.12);
+      color: #ccc;
+    }
+    .hud-pill.latency.high {
+      background: rgba(255, 193, 7, 0.15);
+      border-color: rgba(255, 193, 7, 0.3);
+      color: #ffc107;
+    }
+
+    /* --- BRIGHTNESS FILTER --- */
+    .eye.nightvision .stream-img {
+      filter: brightness(1.8) contrast(1.2) saturate(0.5);
+    }
+
+    /* --- DATA DASHBOARD --- */
+    #data-container {
+      display: none;
+      padding: 40px 30px;
+      max-width: 480px;
+      margin: 0 auto;
+      position: relative;
+      z-index: 5;
+      height: 100vh;
+      overflow-y: auto;
+    }
+    #data-container header {
+      margin-bottom: 30px;
+    }
+    #data-container h1 {
+      font-size: 1.6rem;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+    #data-container .subtitle {
+      color: #888;
+      font-size: 0.85rem;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+    }
+
+    .data-card {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      backdrop-filter: blur(20px);
+      padding: 24px;
+      border-radius: 16px;
+      margin-bottom: 20px;
+      transition: border-color 0.3s ease;
+    }
+    .data-card:hover {
+      border-color: rgba(255, 255, 255, 0.15);
+    }
+    .data-card h2 {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 2px;
+      color: #4facfe;
+      margin-bottom: 18px;
+      font-weight: 600;
+    }
+    .value-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 0;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    }
+    .value-row:last-child { border-bottom: none; }
+    .value-row .label {
+      font-size: 0.9rem;
+      color: #999;
+      font-weight: 400;
+    }
+    .value-row .value {
+      font-size: 1.1rem;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: #fff;
+      min-width: 60px;
+      text-align: right;
+    }
+    .data-footer {
+      color: #888;
+      font-size: 0.8rem;
+      margin-top: 10px;
+      line-height: 1.5;
+    }
+
+    /* --- BACK / EXIT BUTTONS --- */
+    .back-btn {
+      position: absolute;
+      top: 20px; right: 20px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      padding: 14px 24px;
+      color: #ccc;
+      text-decoration: none;
+      border-radius: 10px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      font-family: 'Inter', sans-serif;
+      z-index: 50;
+      backdrop-filter: blur(12px);
+      transition: all 0.3s ease;
+      letter-spacing: 0.5px;
+      cursor: pointer;
+      min-height: 48px;
+      min-width: 48px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .back-btn:hover {
+      background: rgba(255, 60, 60, 0.2);
+      border-color: rgba(255, 60, 60, 0.4);
+      color: #ff6b6b;
+    }
+    .back-btn:focus-visible {
+      outline: 2px solid #4facfe;
+      outline-offset: 3px;
+    }
+
+    /* VR toolbar (left side) */
+    .vr-toolbar {
+      position: absolute;
+      top: 20px; left: 20px;
+      display: flex;
+      gap: 8px;
+      z-index: 50;
+    }
+    .vr-toolbar button {
+      min-width: unset;
+      min-height: 48px;
+      min-width: 48px;
+      padding: 10px 14px;
+      font-size: 1rem;
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.12);
+      color: #ccc;
+      border-radius: 10px;
+      backdrop-filter: blur(12px);
+      transition: all 0.3s ease;
+    }
+    .vr-toolbar button:hover {
+      background: rgba(255,255,255,0.15);
+      color: #fff;
+    }
+    .vr-toolbar button.active {
+      background: rgba(79, 172, 254, 0.2);
+      border-color: rgba(79, 172, 254, 0.4);
+      color: #4facfe;
+    }
+
+    /* --- CONNECTION STATUS BADGE --- */
+    .ws-badge {
+      position: absolute;
+      bottom: 16px; left: 16px;
+      padding: 6px 14px;
+      border-radius: 8px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      z-index: 50;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      backdrop-filter: blur(10px);
+      letter-spacing: 0.3px;
+      transition: all 0.4s ease;
+    }
+    .ws-badge .dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      display: inline-block;
+      transition: all 0.4s ease;
+    }
+    .ws-badge[data-state="disconnected"] {
+      background: rgba(220, 53, 69, 0.15);
+      color: #ff6b6b;
+      border: 1px solid rgba(220, 53, 69, 0.3);
+    }
+    .ws-badge[data-state="disconnected"] .dot {
+      background: #dc3545;
+      box-shadow: 0 0 6px #dc3545;
+    }
+    .ws-badge[data-state="connecting"] {
+      background: rgba(255, 193, 7, 0.15);
+      color: #ffc107;
+      border: 1px solid rgba(255, 193, 7, 0.3);
+    }
+    .ws-badge[data-state="connecting"] .dot {
+      background: #ffc107;
+      box-shadow: 0 0 6px #ffc107;
+      animation: pulse 1s ease-in-out infinite;
+    }
+    .ws-badge[data-state="connected"] {
+      background: rgba(40, 167, 69, 0.15);
+      color: #5cdb72;
+      border: 1px solid rgba(40, 167, 69, 0.3);
+    }
+    .ws-badge[data-state="connected"] .dot {
+      background: #28a745;
+      box-shadow: 0 0 6px #28a745;
+    }
+    .ws-badge[data-state="failed"] {
+      background: rgba(220, 53, 69, 0.2);
+      color: #ff6b6b;
+      border: 1px solid rgba(220, 53, 69, 0.4);
+      cursor: pointer;
+      pointer-events: auto;
+    }
+    .ws-badge[data-state="failed"] .dot {
+      background: #dc3545;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50%      { opacity: 0.4; transform: scale(0.7); }
+    }
+
+    .ws-badge.fade-out {
+      opacity: 0;
+      transform: translateY(10px);
+      pointer-events: none;
+    }
+
+    /* --- TOAST NOTIFICATION --- */
+    #toast {
+      position: fixed;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%) scale(0.9);
+      background: rgba(0,0,0,0.85);
+      border: 1px solid rgba(255,255,255,0.15);
+      color: #fff;
+      padding: 14px 28px;
+      border-radius: 12px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      z-index: 200;
+      opacity: 0;
+      pointer-events: none;
+      backdrop-filter: blur(12px);
+      transition: opacity 0.3s ease, transform 0.3s ease;
+      text-align: center;
+    }
+    #toast.show {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1);
+    }
+
+    /* --- NO GYROSCOPE WARNING --- */
+    .no-gyro-warning {
+      background: rgba(255, 193, 7, 0.1);
+      border: 1px solid rgba(255, 193, 7, 0.3);
+      color: #ffc107;
+      padding: 12px 20px;
+      border-radius: 10px;
+      font-size: 0.85rem;
+      margin-top: 20px;
+      text-align: center;
+      max-width: 300px;
+      display: none;
+    }
+
+    /* --- FADE-IN ANIMATION --- */
+    .fade-in {
+      animation: fadeIn 0.5s ease forwards;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(15px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* --- LANDSCAPE LOCK HINT --- */
+    .rotate-hint {
+      display: none;
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      background: rgba(0, 0, 0, 0.92);
+      z-index: 40;
+      justify-content: center;
+      align-items: center;
+      flex-direction: column;
+      gap: 16px;
+      color: #aaa;
+      font-size: 1.1rem;
+      text-align: center;
+      padding: 20px;
+      padding-top: 80px;
+    }
+    .rotate-hint .icon {
+      font-size: 3rem;
+      animation: rotateHint 2s ease-in-out infinite;
+    }
+    @keyframes rotateHint {
+      0%, 100% { transform: rotate(0deg); }
+      50%      { transform: rotate(90deg); }
+    }
+
+    @media screen and (orientation: portrait) {
+      #vr-container .rotate-hint { display: flex; }
+    }
+    @media screen and (orientation: landscape) {
+      #vr-container .rotate-hint { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="bg-glow" aria-hidden="true"></div>
+
+  <!-- ===== TOAST ===== -->
+  <div id="toast" role="alert" aria-live="polite"></div>
+
+  <!-- ===== SETTINGS OVERLAY ===== -->
+  <div id="settings-overlay" role="dialog" aria-label="Settings">
+    <div class="settings-panel">
+      <h2>
+        ⚙️ Settings
+        <button onclick="closeSettings()" aria-label="Close settings">✕ Close</button>
+      </h2>
+
+      <section class="setting-group">
+        <label for="set-ip">Server IP Address</label>
+        <input type="text" id="set-ip" placeholder="e.g. 192.168.1.100">
+      </section>
+
+      <div class="setting-row">
+        <section class="setting-group">
+          <label for="set-cam-port">Camera Port</label>
+          <input type="number" id="set-cam-port" placeholder="2600">
+        </section>
+        <section class="setting-group">
+          <label for="set-ws-port">Servo WS Port</label>
+          <input type="number" id="set-ws-port" placeholder="2601">
+        </section>
+      </div>
+
+      <section class="setting-group">
+        <label for="set-rotation">Camera Rotation</label>
+        <select id="set-rotation">
+          <option value="0">0° (No rotation)</option>
+          <option value="90" selected>90° (Portrait → Landscape)</option>
+          <option value="180">180° (Upside down)</option>
+          <option value="270">270° (Landscape → Portrait)</option>
+        </select>
+        <p class="hint">Adjust if the camera feed appears rotated incorrectly.</p>
+      </section>
+
+      <section class="setting-group">
+        <label for="set-ipd">IPD Offset (Eye Spacing)</label>
+        <div class="range-row">
+          <input type="range" id="set-ipd" min="0" max="40" value="3">
+          <span class="range-val" id="ipd-val">3px</span>
+        </div>
+        <p class="hint">Adjust to match your headset's lens spacing.</p>
+      </section>
+
+      <section class="setting-group">
+        <label for="set-brightness">Brightness Boost</label>
+        <div class="range-row">
+          <input type="range" id="set-brightness" min="50" max="300" value="100" step="10">
+          <span class="range-val" id="brightness-val">100%</span>
+        </div>
+        <p class="hint">Increase for low-light environments.</p>
+      </section>
+
+      <div class="settings-actions">
+        <button class="secondary" onclick="resetSettings()">Reset Defaults</button>
+        <button class="primary" onclick="saveSettings()">Save & Apply</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== MAIN MENU ===== -->
+  <main id="menu">
+    <header>
+      <h1>VR Telepresence</h1>
+      <p>Dual Camera System</p>
+    </header>
+    <nav class="menu-buttons" aria-label="Main navigation">
+      <button class="primary" onclick="startMode('vr')" aria-label="Start VR Mode">Start VR Mode</button>
+      <button class="secondary" onclick="startMode('data')" aria-label="Check sensor data">Check Sensors</button>
+      <button class="secondary icon-btn" onclick="openSettings()" aria-label="Open settings">⚙️ Settings</button>
+    </nav>
+    <div class="no-gyro-warning" id="no-gyro-warning" role="alert">
+      ⚠️ No gyroscope detected on this device.<br>Head tracking will not be available.
+    </div>
+  </main>
+
+  <!-- ===== VR SPLIT VIEW ===== -->
+  <section id="vr-container" aria-label="VR stereoscopic view">
+    <!-- Exit button -->
+    <button class="back-btn" onclick="exitVR()" aria-label="Exit VR mode">✕ Exit</button>
+
+    <!-- VR Toolbar -->
+    <div class="vr-toolbar">
+      <button onclick="toggleNightVision()" id="btn-nightvision" aria-label="Toggle night vision" title="Night Vision">🌙</button>
+      <button onclick="openSettings()" aria-label="Open settings" title="Settings">⚙️</button>
+    </div>
+
+    <!-- Connection badge -->
+    <div id="ws-status" class="ws-badge" data-state="disconnected" role="status" aria-live="polite">
+      <span class="dot" aria-hidden="true"></span>
+      <span class="text">Disconnected</span>
+    </div>
+
+    <!-- HUD -->
+    <div class="vr-hud" aria-label="Status indicators">
+      <div class="hud-pill battery" id="hud-battery" role="status" aria-label="Battery level">
+        🔋 <span id="battery-val">--%</span>
+      </div>
+      <div class="hud-pill latency" id="hud-latency" role="status" aria-label="Network latency">
+        📡 <span id="latency-val">--ms</span>
+      </div>
+    </div>
+
+    <!-- Rotate hint -->
+    <div class="rotate-hint" aria-label="Please rotate your phone to landscape">
+      <div class="icon" aria-hidden="true">📱</div>
+      <p>Please rotate your phone to <strong>landscape</strong><br>and place it in the headset.</p>
+    </div>
+
+    <!-- IPD divider -->
+    <div class="ipd-divider" id="ipd-divider" aria-hidden="true"></div>
+
+    <!-- Eye views -->
+    <div class="eye" id="left-eye">
+      <div class="cam-overlay" id="cam-overlay-left">
+        <div class="spinner"></div>
+        <span class="cam-label">Waiting for left camera…</span>
+      </div>
+      <img id="img-left" class="stream-img" alt="Left camera stereoscopic feed">
+    </div>
+    <div class="eye" id="right-eye">
+      <div class="cam-overlay" id="cam-overlay-right">
+        <div class="spinner"></div>
+        <span class="cam-label">Waiting for right camera…</span>
+      </div>
+      <img id="img-right" class="stream-img" alt="Right camera stereoscopic feed">
+    </div>
+  </section>
+
+  <!-- ===== SENSOR DASHBOARD ===== -->
+  <section id="data-container" aria-label="Sensor dashboard">
+    <button class="back-btn" onclick="location.reload()" aria-label="Back to menu">✕ Back</button>
+    <header>
+      <h1>Sensor Dashboard</h1>
+      <p class="subtitle">Live device telemetry</p>
+    </header>
+
+    <article class="data-card fade-in">
+      <h2>📱 Phone Gyroscope</h2>
+      <div class="value-row">
+        <span class="label">Alpha (Compass)</span>
+        <span class="value" id="val-alpha">0</span>
+      </div>
+      <div class="value-row">
+        <span class="label">Beta (Tilt F/B)</span>
+        <span class="value" id="val-beta">0</span>
+      </div>
+      <div class="value-row">
+        <span class="label">Gamma (Tilt L/R)</span>
+        <span class="value" id="val-gamma">0</span>
+      </div>
+    </article>
+
+    <article class="data-card fade-in" style="animation-delay: 0.1s;">
+      <h2>⚙️ Servo Output</h2>
+      <div class="value-row">
+        <span class="label">Pan (Yaw)</span>
+        <span class="value" id="val-pan">90°</span>
+      </div>
+      <div class="value-row">
+        <span class="label">Tilt (Pitch)</span>
+        <span class="value" id="val-tilt">90°</span>
+      </div>
+    </article>
+
+    <p class="data-footer">
+      Gyroscope data is sent to the server via WebSocket at 20 Hz.<br>
+      Double-tap anywhere to recenter the view.
+    </p>
+  </section>
+
+  <script>
+    // =====================================================
+    //  CONFIGURATION (loaded from localStorage or defaults)
+    // =====================================================
+    const DEFAULTS = {
+      ip: '172.30.152.187',
+      camPort: '2600',
+      wsPort: '2601',
+      rotation: 90,
+      ipd: 3,
+      brightness: 100
+    };
+
+    function loadConfig() {
+      try {
+        const saved = JSON.parse(localStorage.getItem('vr-config'));
+        return { ...DEFAULTS, ...saved };
+      } catch {
+        return { ...DEFAULTS };
+      }
+    }
+    function saveConfig(cfg) {
+      localStorage.setItem('vr-config', JSON.stringify(cfg));
+    }
+
+    let config = loadConfig();
+
+    // =====================================================
+    //  SETTINGS PANEL
+    // =====================================================
+    function openSettings() {
+      const o = document.getElementById('settings-overlay');
+      document.getElementById('set-ip').value = config.ip;
+      document.getElementById('set-cam-port').value = config.camPort;
+      document.getElementById('set-ws-port').value = config.wsPort;
+      document.getElementById('set-rotation').value = config.rotation;
+      document.getElementById('set-ipd').value = config.ipd;
+      document.getElementById('ipd-val').textContent = config.ipd + 'px';
+      document.getElementById('set-brightness').value = config.brightness;
+      document.getElementById('brightness-val').textContent = config.brightness + '%';
+      o.classList.add('active');
+    }
+    function closeSettings() {
+      document.getElementById('settings-overlay').classList.remove('active');
+    }
+    function resetSettings() {
+      config = { ...DEFAULTS };
+      openSettings(); // refresh fields
+      showToast('Settings reset to defaults');
+    }
+    function saveSettings() {
+      config.ip = document.getElementById('set-ip').value.trim() || DEFAULTS.ip;
+      config.camPort = document.getElementById('set-cam-port').value.trim() || DEFAULTS.camPort;
+      config.wsPort = document.getElementById('set-ws-port').value.trim() || DEFAULTS.wsPort;
+      config.rotation = parseInt(document.getElementById('set-rotation').value);
+      config.ipd = parseInt(document.getElementById('set-ipd').value);
+      config.brightness = parseInt(document.getElementById('set-brightness').value);
+      saveConfig(config);
+      applyVisualSettings();
+      closeSettings();
+      showToast('✓ Settings saved');
+    }
+
+    // Live preview for sliders
+    document.getElementById('set-ipd').addEventListener('input', (e) => {
+      document.getElementById('ipd-val').textContent = e.target.value + 'px';
+    });
+    document.getElementById('set-brightness').addEventListener('input', (e) => {
+      document.getElementById('brightness-val').textContent = e.target.value + '%';
+    });
+
+    function applyVisualSettings() {
+      // Rotation
+      document.querySelectorAll('.stream-img').forEach(img => {
+        img.style.transform = `rotate(${config.rotation}deg)`;
+        // Adjust sizing based on rotation
+        if (config.rotation === 90 || config.rotation === 270) {
+          img.style.width = '100vh';
+          img.style.height = '50vw';
+          img.style.minWidth = '100vh';
+          img.style.minHeight = '50vw';
+        } else {
+          img.style.width = '100%';
+          img.style.height = '100%';
+          img.style.minWidth = '100%';
+          img.style.minHeight = '100%';
+        }
+      });
+
+      // IPD divider
+      document.getElementById('ipd-divider').style.width = config.ipd + 'px';
+
+      // Brightness
+      document.querySelectorAll('.stream-img').forEach(img => {
+        const b = config.brightness / 100;
+        if (nightVisionOn) {
+          img.style.filter = `brightness(${b * 1.8}) contrast(1.2) saturate(0.5)`;
+        } else {
+          img.style.filter = b !== 1 ? `brightness(${b})` : '';
+        }
+      });
+    }
+
+    // =====================================================
+    //  TOAST NOTIFICATIONS
+    // =====================================================
+    let toastTimer = null;
+    function showToast(message, duration = 1500) {
+      const t = document.getElementById('toast');
+      t.textContent = message;
+      t.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => t.classList.remove('show'), duration);
+    }
+
+    // =====================================================
+    //  NIGHT VISION
+    // =====================================================
+    let nightVisionOn = false;
+    function toggleNightVision() {
+      nightVisionOn = !nightVisionOn;
+      document.getElementById('btn-nightvision').classList.toggle('active', nightVisionOn);
+      document.querySelectorAll('.eye').forEach(el => el.classList.toggle('nightvision', nightVisionOn));
+      applyVisualSettings();
+      showToast(nightVisionOn ? '🌙 Night Vision ON' : '☀️ Night Vision OFF');
+    }
+
+    // =====================================================
+    //  GYROSCOPE DETECTION
+    // =====================================================
+    let hasGyroscope = true;
+    function detectGyroscope() {
+      if (!window.DeviceOrientationEvent) {
+        hasGyroscope = false;
+        document.getElementById('no-gyro-warning').style.display = 'block';
+        return;
+      }
+      // Listen briefly to see if we actually get data
+      let detected = false;
+      function testHandler(e) {
+        if (e.alpha !== null || e.beta !== null || e.gamma !== null) {
+          detected = true;
+        }
+      }
+      window.addEventListener('deviceorientation', testHandler, true);
+      setTimeout(() => {
+        window.removeEventListener('deviceorientation', testHandler, true);
+        if (!detected) {
+          hasGyroscope = false;
+          document.getElementById('no-gyro-warning').style.display = 'block';
+        }
+      }, 1500);
+    }
+    detectGyroscope();
+
+    // =====================================================
+    //  WAKE LOCK (prevent screen sleep)
+    // =====================================================
+    let wakeLock = null;
+    async function requestWakeLock() {
+      try {
+        if ('wakeLock' in navigator) {
+          wakeLock = await navigator.wakeLock.request('screen');
+          wakeLock.addEventListener('release', () => {
+            console.log('Wake lock released');
+          });
+          console.log('Wake lock acquired');
+        }
+      } catch (err) {
+        console.log('Wake lock failed:', err);
+      }
+    }
+    // Re-acquire wake lock when page becomes visible again
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && wakeLock !== null) {
+        requestWakeLock();
+      }
+    });
+
+    // =====================================================
+    //  BATTERY STATUS
+    // =====================================================
+    async function initBattery() {
+      try {
+        if (!navigator.getBattery) return;
+        const battery = await navigator.getBattery();
+        function update() {
+          const pct = Math.round(battery.level * 100);
+          const el = document.getElementById('battery-val');
+          const pill = document.getElementById('hud-battery');
+          el.textContent = pct + '%';
+          pill.classList.toggle('low', pct < 20);
+        }
+        battery.addEventListener('levelchange', update);
+        battery.addEventListener('chargingchange', update);
+        update();
+      } catch (err) {
+        console.log('Battery API not available');
+      }
+    }
+    initBattery();
+
+    // =====================================================
+    //  WEBSOCKET + LATENCY PING
+    // =====================================================
+    let ws = null;
+    let initialAlpha = null;
+    let fadeOutTimer = null;
+    let reconnectAttempts = 0;
+    const MAX_RECONNECT_ATTEMPTS = 15;
+
+    function setStatus(state, label) {
+      const badge = document.getElementById('ws-status');
+      badge.setAttribute('data-state', state);
+      badge.querySelector('.text').textContent = label;
+      badge.classList.remove('fade-out');
+      clearTimeout(fadeOutTimer);
+      if (state === 'connected') {
+        fadeOutTimer = setTimeout(() => badge.classList.add('fade-out'), 3000);
+      }
+    }
+
+    function getBackoffDelay() {
+      // Exponential backoff: 2s, 4s, 8s, 16s, capped at 30s
+      const delay = Math.min(2000 * Math.pow(2, reconnectAttempts), 30000);
+      return delay;
+    }
+
+    function connectWebSocket() {
+      if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
+        setStatus('failed', 'Tap to retry');
+        document.getElementById('ws-status').onclick = () => {
+          reconnectAttempts = 0;
+          connectWebSocket();
+        };
+        showToast('⚠️ Server unreachable', 2500);
+        return;
+      }
+
+      setStatus('connecting', 'Connecting…');
+
+      try {
+        ws = new WebSocket(`ws://${config.ip}:${config.wsPort}`);
+      } catch (err) {
+        setStatus('disconnected', 'Invalid address');
+        return;
+      }
+
+      ws.onopen = () => {
+        console.log('WebSocket connected');
+        reconnectAttempts = 0;
+        setStatus('connected', 'Connected');
+        startLatencyPing();
+      };
+
+      ws.onmessage = (evt) => {
+        try {
+          const data = JSON.parse(evt.data);
+          if (data.pong) {
+            const latency = Date.now() - data.pong;
+            const el = document.getElementById('latency-val');
+            const pill = document.getElementById('hud-latency');
+            el.textContent = latency + 'ms';
+            pill.classList.toggle('high', latency > 100);
+          }
+        } catch {}
+      };
+
+      ws.onclose = () => {
+        console.log('WebSocket disconnected');
+        stopLatencyPing();
+        reconnectAttempts++;
+        const delay = getBackoffDelay();
+        setStatus('disconnected', `Retry in ${Math.round(delay/1000)}s…`);
+        setTimeout(connectWebSocket, delay);
+      };
+
+      ws.onerror = (err) => {
+        console.error('WebSocket error:', err);
+        ws.close();
+      };
+    }
+
+    // Latency ping
+    let pingInterval = null;
+    function startLatencyPing() {
+      stopLatencyPing();
+      pingInterval = setInterval(() => {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ ping: Date.now() }));
+        }
+      }, 3000);
+    }
+    function stopLatencyPing() {
+      clearInterval(pingInterval);
+      pingInterval = null;
+    }
+
+    // =====================================================
+    //  GYRO → SERVO MAPPING
+    // =====================================================
+    function mapGyroToServo(alpha, beta, gamma) {
+      if (initialAlpha === null) initialAlpha = alpha;
+
+      let relativeYaw = alpha - initialAlpha;
+      if (relativeYaw > 180) relativeYaw -= 360;
+      if (relativeYaw < -180) relativeYaw += 360;
+
+      let pan = 90 + relativeYaw;
+      pan = Math.max(0, Math.min(180, pan));
+
+      let tilt = 90 - gamma;
+      tilt = Math.max(0, Math.min(180, tilt));
+
+      return { pan: Math.round(pan), tilt: Math.round(tilt) };
+    }
+
+    // =====================================================
+    //  ORIENTATION HANDLER (rate-limited)
+    // =====================================================
+    let lastSendTime = 0;
+    const SEND_INTERVAL_MS = 50;
+
+    function handleOrientation(event) {
+      const alpha = event.alpha ?? 0;
+      const beta  = event.beta  ?? 0;
+      const gamma = event.gamma ?? 0;
+
+      document.getElementById('val-alpha').innerText = alpha.toFixed(1);
+      document.getElementById('val-beta').innerText  = beta.toFixed(1);
+      document.getElementById('val-gamma').innerText = gamma.toFixed(1);
+
+      const servo = mapGyroToServo(alpha, beta, gamma);
+      document.getElementById('val-pan').innerText  = servo.pan + '°';
+      document.getElementById('val-tilt').innerText = servo.tilt + '°';
+
+      const now = Date.now();
+      if (now - lastSendTime < SEND_INTERVAL_MS) return;
+      lastSendTime = now;
+
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        const pan = Math.max(0, Math.min(180, servo.pan));
+        const tilt = Math.max(0, Math.min(180, servo.tilt));
+        ws.send(JSON.stringify({ pan, tilt }));
+      }
+    }
+
+    // =====================================================
+    //  CAMERA FEED LOADING / ERROR
+    // =====================================================
+    function setupCameraHandlers() {
+      ['left', 'right'].forEach(side => {
+        const img = document.getElementById(`img-${side}`);
+        const overlay = document.getElementById(`cam-overlay-${side}`);
+
+        img.addEventListener('load', () => {
+          overlay.classList.add('hidden');
+        });
+
+        img.addEventListener('error', () => {
+          overlay.classList.remove('hidden');
+          overlay.classList.add('error');
+          overlay.querySelector('.cam-label').textContent = `⚠️ ${side} camera unavailable`;
+        });
+      });
+    }
+    setupCameraHandlers();
+
+    // =====================================================
+    //  MODE SELECTION
+    // =====================================================
+    function startMode(mode) {
+      if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+        DeviceOrientationEvent.requestPermission()
+          .then(permissionState => {
+            if (permissionState === 'granted') {
+              activateInterface(mode);
+            } else {
+              alert('Gyroscope permission denied.');
+            }
+          })
+          .catch(console.error);
+      } else {
+        activateInterface(mode);
+      }
+    }
+
+    function activateInterface(mode) {
+      window.addEventListener('deviceorientation', handleOrientation, true);
+      document.getElementById('menu').style.display = 'none';
+
+      connectWebSocket();
+      requestWakeLock();
+
+      if (mode === 'vr') {
+        document.getElementById('vr-container').classList.add('active');
+        applyVisualSettings();
+
+        document.documentElement.requestFullscreen()
+          .then(() => {
+            if (screen.orientation && screen.orientation.lock) {
+              screen.orientation.lock('landscape-primary').catch(() => {
+                console.log('Orientation lock not supported');
+              });
+            }
+          })
+          .catch(() => {});
+
+        document.getElementById('img-left').src  = `http://${config.ip}:${config.camPort}/video_left`;
+        document.getElementById('img-right').src = `http://${config.ip}:${config.camPort}/video_right`;
+      } else {
+        document.getElementById('data-container').style.display = 'block';
+      }
+    }
+
+    function exitVR() {
+      // Release wake lock
+      if (wakeLock) {
+        wakeLock.release().catch(() => {});
+        wakeLock = null;
+      }
+      // Close WebSocket cleanly
+      if (ws) {
+        reconnectAttempts = MAX_RECONNECT_ATTEMPTS; // prevent auto-reconnect
+        ws.close();
+      }
+      stopLatencyPing();
+      // Exit fullscreen
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      }
+      location.reload();
+    }
+
+    // =====================================================
+    //  RECENTER (double-tap)
+    // =====================================================
+    document.addEventListener('dblclick', () => {
+      initialAlpha = null;
+      showToast('✓ View Recentered');
+    });
+
+    // =====================================================
+    //  URL PARAMETER OVERRIDES  (?ip=x&cam=y&ws=z)
+    // =====================================================
+    (function applyURLParams() {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('ip'))  { config.ip = params.get('ip');  saveConfig(config); }
+      if (params.get('cam')) { config.camPort = params.get('cam'); saveConfig(config); }
+      if (params.get('ws'))  { config.wsPort = params.get('ws');   saveConfig(config); }
+    })();
+  </script>
+</body>
+</html>
