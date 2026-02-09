@@ -1,1 +1,0 @@
-g++ camera_server.cpp -o camera_server $(pkg-config --cflags --libs opencv4) -pthread
