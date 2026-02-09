@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Stereoscopic VR Viewer</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background: #0a0a0f;
+      color: #e0e0e0;
+      overflow: hidden;
+      height: 100vh;
+      width: 100vw;
+    }
+
+    /* --- ANIMATED BACKGROUND --- */
+    .bg-glow {
+      position: fixed; top: -50%; left: -50%;
+      width: 200%; height: 200%;
+      background:
+        radial-gradient(circle at 30% 40%, rgba(0, 123, 255, 0.08) 0%, transparent 50%),
+        radial-gradient(circle at 70% 60%, rgba(138, 43, 226, 0.06) 0%, transparent 50%);
+      animation: rotateBg 30s linear infinite;
+      z-index: 0;
+      pointer-events: none;
+    }
+    @keyframes rotateBg {
+      from { transform: rotate(0deg); }
+      to   { transform: rotate(360deg); }
+    }
+
+    /* --- MENU STYLES --- */
+    #menu {
+      position: absolute; top: 0; left: 0; width: 100vw; height: 100vh;
+      display: flex; flex-direction: column; justify-content: center; align-items: center;
+      z-index: 10;
+    }
+    #menu h1 {
+      font-size: 2.8rem;
+      font-weight: 700;
+      letter-spacing: -1px;
+      background: linear-gradient(135deg, #4facfe, #00f2fe);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      margin-bottom: 6px;
+    }
+    #menu p {
+      font-size: 1rem;
+      color: #888;
+      margin-bottom: 50px;
+      letter-spacing: 3px;
+      text-transform: uppercase;
+      font-weight: 300;
+    }
+
+    .menu-buttons { display: flex; flex-direction: column; gap: 16px; align-items: center; }
+
+    button {
+      padding: 18px 50px;
+      font-size: 1.05rem;
+      font-family: 'Inter', sans-serif;
+      font-weight: 600;
+      cursor: pointer;
+      border: none;
+      border-radius: 12px;
+      transition: all 0.3s ease;
+      min-width: 260px;
+      letter-spacing: 0.5px;
+    }
+    button.primary {
+      background: linear-gradient(135deg, #007bff, #0056e0);
+      color: white;
+      box-shadow: 0 4px 20px rgba(0, 123, 255, 0.35);
+    }
+    button.primary:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 30px rgba(0, 123, 255, 0.5);
+    }
+    button.primary:active { transform: translateY(0); }
+
+    button.secondary {
+      background: rgba(255, 255, 255, 0.06);
+      color: #ccc;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      backdrop-filter: blur(10px);
+    }
+    button.secondary:hover {
+      background: rgba(255, 255, 255, 0.12);
+      color: white;
+      transform: translateY(-2px);
+    }
+    button.secondary:active { transform: translateY(0); }
+
+    /* --- VR SPLIT SCREEN (LANDSCAPE OPTIMIZED) --- */
+    #vr-container {
+      display: none;
+      width: 100vw;
+      height: 100vh;
+      position: relative;
+    }
+    #vr-container.active {
+      display: flex;
+      flex-direction: row;
+    }
+
+    .eye {
+      width: 50%;
+      height: 100%;
+      position: relative;
+      overflow: hidden;
+      background: #000;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+    .eye:first-child { border-right: 1.5px solid #000; }
+    .eye:last-child  { border-left: 1.5px solid #000; }
+
+    .stream-img {
+      transform: rotate(90deg);
+      width: 100vh;
+      height: 50vw;
+      min-width: 100vh;
+      min-height: 50vw;
+      object-fit: cover;
+      flex-shrink: 0;
+    }
+
+    /* --- DATA DASHBOARD --- */
+    #data-container {
+      display: none;
+      padding: 40px 30px;
+      max-width: 480px;
+      margin: 0 auto;
+      position: relative;
+      z-index: 5;
+      height: 100vh;
+      overflow-y: auto;
+    }
+    #data-container h1 {
+      font-size: 1.6rem;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+    #data-container > p.subtitle {
+      color: #666;
+      font-size: 0.85rem;
+      margin-bottom: 30px;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+    }
+
+    .data-card {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      backdrop-filter: blur(20px);
+      padding: 24px;
+      border-radius: 16px;
+      margin-bottom: 20px;
+      transition: border-color 0.3s ease;
+    }
+    .data-card:hover {
+      border-color: rgba(255, 255, 255, 0.15);
+    }
+    .data-card h2 {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 2px;
+      color: #4facfe;
+      margin-bottom: 18px;
+      font-weight: 600;
+    }
+    .value-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 0;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    }
+    .value-row:last-child { border-bottom: none; }
+    .value-row .label {
+      font-size: 0.9rem;
+      color: #999;
+      font-weight: 400;
+    }
+    .value-row .value {
+      font-size: 1.1rem;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: #fff;
+      min-width: 60px;
+      text-align: right;
+    }
+    .data-footer {
+      color: #555;
+      font-size: 0.8rem;
+      margin-top: 10px;
+      line-height: 1.5;
+    }
+
+    /* --- BACK / EXIT BUTTONS --- */
+    .back-btn {
+      position: absolute;
+      top: 20px; right: 20px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      padding: 10px 22px;
+      color: #ccc;
+      text-decoration: none;
+      border-radius: 10px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      z-index: 20;
+      backdrop-filter: blur(12px);
+      transition: all 0.3s ease;
+      letter-spacing: 0.5px;
+    }
+    .back-btn:hover {
+      background: rgba(255, 60, 60, 0.2);
+      border-color: rgba(255, 60, 60, 0.4);
+      color: #ff6b6b;
+    }
+
+    /* --- CONNECTION STATUS BADGE --- */
+    .ws-badge {
+      position: absolute;
+      bottom: 16px; left: 16px;
+      padding: 6px 14px;
+      border-radius: 8px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      backdrop-filter: blur(10px);
+      letter-spacing: 0.3px;
+      transition: all 0.4s ease;
+    }
+    .ws-badge .dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      display: inline-block;
+      transition: all 0.4s ease;
+    }
+
+    /* Disconnected state (default) */
+    .ws-badge[data-state="disconnected"] {
+      background: rgba(220, 53, 69, 0.15);
+      color: #ff6b6b;
+      border: 1px solid rgba(220, 53, 69, 0.3);
+    }
+    .ws-badge[data-state="disconnected"] .dot {
+      background: #dc3545;
+      box-shadow: 0 0 6px #dc3545;
+    }
+
+    /* Connecting state */
+    .ws-badge[data-state="connecting"] {
+      background: rgba(255, 193, 7, 0.15);
+      color: #ffc107;
+      border: 1px solid rgba(255, 193, 7, 0.3);
+    }
+    .ws-badge[data-state="connecting"] .dot {
+      background: #ffc107;
+      box-shadow: 0 0 6px #ffc107;
+      animation: pulse 1s ease-in-out infinite;
+    }
+
+    /* Connected state */
+    .ws-badge[data-state="connected"] {
+      background: rgba(40, 167, 69, 0.15);
+      color: #5cdb72;
+      border: 1px solid rgba(40, 167, 69, 0.3);
+    }
+    .ws-badge[data-state="connected"] .dot {
+      background: #28a745;
+      box-shadow: 0 0 6px #28a745;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50%      { opacity: 0.4; transform: scale(0.7); }
+    }
+
+    /* Auto-hide badge after connection is stable */
+    .ws-badge.fade-out {
+      opacity: 0;
+      transform: translateY(10px);
+      pointer-events: none;
+    }
+
+    /* --- FADE-IN ANIMATION --- */
+    .fade-in {
+      animation: fadeIn 0.5s ease forwards;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(15px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* --- LANDSCAPE LOCK HINT --- */
+    @media screen and (orientation: portrait) {
+      #vr-container .rotate-hint { display: flex; }
+    }
+    @media screen and (orientation: landscape) {
+      #vr-container .rotate-hint { display: none; }
+    }
+    .rotate-hint {
+      display: none;
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      background: rgba(0,0,0,0.9);
+      z-index: 30;
+      justify-content: center;
+      align-items: center;
+      flex-direction: column;
+      gap: 16px;
+      color: #aaa;
+      font-size: 1.1rem;
+      text-align: center;
+      padding: 20px;
+    }
+    .rotate-hint .icon {
+      font-size: 3rem;
+      animation: rotateHint 2s ease-in-out infinite;
+    }
+    @keyframes rotateHint {
+      0%, 100% { transform: rotate(0deg); }
+      50%      { transform: rotate(90deg); }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="bg-glow"></div>
+
+  <!-- ===== MAIN MENU ===== -->
+  <div id="menu">
+    <h1>VR Telepresence</h1>
+    <p>Dual Camera System</p>
+    <div class="menu-buttons">
+      <button class="primary" onclick="startMode('vr')">Start VR Mode</button>
+      <button class="secondary" onclick="startMode('data')">Check Sensors</button>
+    </div>
+  </div>
+
+  <!-- ===== VR SPLIT VIEW ===== -->
+  <div id="vr-container">
+    <!-- Hint overlay if user is still in portrait -->
+    <div class="rotate-hint">
+      <div class="icon">📱</div>
+      <p>Please rotate your phone to <strong>landscape</strong><br>and place it in the headset.</p>
+    </div>
+
+    <div class="eye" id="left-eye">
+      <img id="img-left" class="stream-img" alt="Left Camera">
+    </div>
+    <div class="eye" id="right-eye">
+      <img id="img-right" class="stream-img" alt="Right Camera">
+    </div>
+    <a href="#" class="back-btn" onclick="location.reload()">✕ Exit</a>
+
+    <!-- Connection badge inside VR container -->
+    <div id="ws-status" class="ws-badge" data-state="disconnected">
+      <span class="dot"></span>
+      <span class="text">Disconnected</span>
+    </div>
+  </div>
+
+  <!-- ===== SENSOR DASHBOARD ===== -->
+  <div id="data-container">
+    <a href="#" class="back-btn" onclick="location.reload()">✕ Back</a>
+    <h1>Sensor Dashboard</h1>
+    <p class="subtitle">Live device telemetry</p>
+
+    <div class="data-card fade-in">
+      <h2>📱 Phone Gyroscope</h2>
+      <div class="value-row">
+        <span class="label">Alpha (Compass)</span>
+        <span class="value" id="val-alpha">0</span>
+      </div>
+      <div class="value-row">
+        <span class="label">Beta (Tilt F/B)</span>
+        <span class="value" id="val-beta">0</span>
+      </div>
+      <div class="value-row">
+        <span class="label">Gamma (Tilt L/R)</span>
+        <span class="value" id="val-gamma">0</span>
+      </div>
+    </div>
+
+    <div class="data-card fade-in" style="animation-delay: 0.1s;">
+      <h2>⚙️ Servo Output</h2>
+      <div class="value-row">
+        <span class="label">Pan (Yaw)</span>
+        <span class="value" id="val-pan">90°</span>
+      </div>
+      <div class="value-row">
+        <span class="label">Tilt (Pitch)</span>
+        <span class="value" id="val-tilt">90°</span>
+      </div>
+    </div>
+
+    <p class="data-footer">
+      Gyroscope data is sent to the server via WebSocket at 20 Hz.<br>
+      Double-tap anywhere to recenter the view.
+    </p>
+  </div>
+
+  <script>
+    // --- CONFIGURATION ---
+    const PC_IP = '172.30.152.187';
+    const CAMERA_PORT = '2600';
+    const SERVO_WS_PORT = '2601';
+
+    let ws = null;
+    let initialAlpha = null;
+    let fadeOutTimer = null;
+
+    // --- STATUS BADGE HELPER ---
+    function setStatus(state, label) {
+      const badge = document.getElementById('ws-status');
+      badge.setAttribute('data-state', state);
+      badge.querySelector('.text').textContent = label;
+
+      // Show the badge whenever state changes
+      badge.classList.remove('fade-out');
+
+      // If connected, auto-hide after 3 seconds to keep VR view clean
+      clearTimeout(fadeOutTimer);
+      if (state === 'connected') {
+        fadeOutTimer = setTimeout(() => {
+          badge.classList.add('fade-out');
+        }, 3000);
+      }
+    }
+
+    // --- WEBSOCKET ---
+    function connectWebSocket() {
+      setStatus('connecting', 'Connecting…');
+
+      ws = new WebSocket(`ws://${PC_IP}:${SERVO_WS_PORT}`);
+
+      ws.onopen = () => {
+        console.log('WebSocket connected');
+        setStatus('connected', 'Connected');
+      };
+
+      ws.onclose = () => {
+        console.log('WebSocket disconnected, reconnecting in 2s...');
+        setStatus('disconnected', 'Disconnected');
+        setTimeout(connectWebSocket, 2000);
+      };
+
+      ws.onerror = (err) => {
+        console.error('WebSocket error:', err);
+        setStatus('disconnected', 'Connection Error');
+        ws.close();
+      };
+    }
+
+    // --- GYRO → SERVO MAPPING ---
+    function mapGyroToServo(alpha, beta, gamma) {
+      if (initialAlpha === null) initialAlpha = alpha;
+
+      let relativeYaw = alpha - initialAlpha;
+      if (relativeYaw > 180) relativeYaw -= 360;
+      if (relativeYaw < -180) relativeYaw += 360;
+
+      let pan = 90 + relativeYaw;
+      pan = Math.max(0, Math.min(180, pan));
+
+      let tilt = 90 - gamma;
+      tilt = Math.max(0, Math.min(180, tilt));
+
+      return { pan: Math.round(pan), tilt: Math.round(tilt) };
+    }
+
+    // --- SEND RATE LIMITER ---
+    let lastSendTime = 0;
+    const SEND_INTERVAL_MS = 50;
+
+    function handleOrientation(event) {
+      const alpha = event.alpha || 0;
+      const beta  = event.beta  || 0;
+      const gamma = event.gamma || 0;
+
+      document.getElementById('val-alpha').innerText = alpha.toFixed(1);
+      document.getElementById('val-beta').innerText  = beta.toFixed(1);
+      document.getElementById('val-gamma').innerText = gamma.toFixed(1);
+
+      const servo = mapGyroToServo(alpha, beta, gamma);
+      document.getElementById('val-pan').innerText  = servo.pan + '°';
+      document.getElementById('val-tilt').innerText = servo.tilt + '°';
+
+      const now = Date.now();
+      if (now - lastSendTime < SEND_INTERVAL_MS) return;
+      lastSendTime = now;
+
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ pan: servo.pan, tilt: servo.tilt }));
+      }
+    }
+
+    // --- MODE SELECTION ---
+    function startMode(mode) {
+      if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+        DeviceOrientationEvent.requestPermission()
+          .then(permissionState => {
+            if (permissionState === 'granted') {
+              activateInterface(mode);
+            } else {
+              alert('Gyroscope permission denied.');
+            }
+          })
+          .catch(console.error);
+      } else {
+        activateInterface(mode);
+      }
+    }
+
+    function activateInterface(mode) {
+      window.addEventListener('deviceorientation', handleOrientation, true);
+      document.getElementById('menu').style.display = 'none';
+
+      connectWebSocket();
+
+      if (mode === 'vr') {
+        const vrContainer = document.getElementById('vr-container');
+        vrContainer.classList.add('active');
+
+        document.documentElement.requestFullscreen()
+          .then(() => {
+            if (screen.orientation && screen.orientation.lock) {
+              screen.orientation.lock('landscape-primary').catch(() => {
+                console.log('Orientation lock not supported');
+              });
+            }
+          })
+          .catch(() => {});
+
+        document.getElementById('img-left').src  = `http://${PC_IP}:${CAMERA_PORT}/video_left`;
+        document.getElementById('img-right').src = `http://${PC_IP}:${CAMERA_PORT}/video_right`;
+      } else {
+        document.getElementById('data-container').style.display = 'block';
+      }
+    }
+
+    // Reset initial heading on double-tap (recenter view)
+    document.addEventListener('dblclick', () => {
+      initialAlpha = null;
+      console.log('View recentered');
+    });
+  </script>
+</body>
+</html>
