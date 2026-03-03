@@ -489,15 +489,15 @@
 
   return { pan, tilt, roll };
 }
-    
+
     function handleOrientation(event) {
   // 1. Convert the raw angles into continuous VR angles instantly
   const vr = getVRHeading(event.alpha, event.beta, event.gamma);
 
   // 2. Override lastRaw so your calibration logic uses the clean data
   lastRaw.alpha = vr.pan;
-  lastRaw.beta  = vr.tilt;
-  lastRaw.gamma = vr.roll;
+  lastRaw.beta  = vr.roll;
+  lastRaw.gamma = vr.tilt;
 
   // During calibration — send motors to center, nothing else
   if (!isCalibrated) {
@@ -510,19 +510,17 @@
   }
 
   // 3. Calculate Deltas (using the clean angles instead of raw ones)
-  let degPan  = wrapDelta(vr.pan - calibRef.alpha); 
+  let degPan  = -wrapDelta(vr.pan - calibRef.alpha); 
   
   // Note: Depending on your specific robot hardware mapping, 
   // you might need to add/remove a '-' sign here if a motor is backwards.
-  let degTilt = vr.tilt - calibRef.beta;           
-  let degRoll = vr.roll - calibRef.gamma; 
+  let degTilt = -(vr.roll - calibRef.beta);           
+  let degRoll = -(vr.tilt - calibRef.gamma); 
 
   // --- APPLY SAFETY CLAMPS ---
   degPan  = safeClamp('alpha', degPan);
   degTilt = safeClamp('beta',  degTilt);
   degRoll = safeClamp('gamma', degRoll);
-
-  // ... (The rest of your THROTTLE_MS and fetch logic remains exactly the same below this line)
 
       const now = Date.now();
       if (now - lastSentTime > THROTTLE_MS) {
