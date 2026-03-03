@@ -280,11 +280,11 @@
     let lastRaw      = { alpha: 0, beta: 0, gamma: 0 };  // always updated
 
     const CALIB_STEPS = [
-      { arrow: '⬛', label: 'Look FORWARD',    hint: 'Hold still — sets your center' },
       { arrow: '⬅', label: 'Look LEFT',        hint: 'Turn head all the way left'    },
       { arrow: '➡', label: 'Look RIGHT',       hint: 'Turn head all the way right'   },
       { arrow: '⬆', label: 'Look UP',          hint: 'Tilt head all the way up'      },
       { arrow: '⬇', label: 'Look DOWN',        hint: 'Tilt head all the way down'    },
+      { arrow: '⬛', label: 'Look FORWARD',    hint: 'Hold still — sets your center' },
     ];
     const CALIB_STEP_MS = 3000;
 
@@ -362,18 +362,18 @@
             const aG = avg(samples.map(s => s.gamma));
 
             if (stepIndex === 0) {
-              calibData.centerAlpha.push(aA);
-              calibData.centerBeta.push(aB);
-              calibData.centerGamma.push(aG);
-            } else if (stepIndex === 1) {
-              calibData.leftAlpha.push(aA);
-            } else if (stepIndex === 2) {
-              calibData.rightAlpha.push(aA);
-            } else if (stepIndex === 3) {
-              calibData.upBeta.push(aB);
-            } else if (stepIndex === 4) {
-              calibData.downBeta.push(aB);
-            }
+            calibData.leftAlpha.push(aA);
+          } else if (stepIndex === 1) {
+            calibData.rightAlpha.push(aA);
+          } else if (stepIndex === 2) {
+            calibData.upBeta.push(aB);
+          } else if (stepIndex === 3) {
+            calibData.downBeta.push(aB);
+          } else if (stepIndex === 4) {
+            calibData.centerAlpha.push(aA);
+            calibData.centerBeta.push(aB);
+            calibData.centerGamma.push(aG);
+          }
 
             stepIndex++;
             runStep();
