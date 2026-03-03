@@ -27,7 +27,7 @@
 #define ID_GAMMA 3  // Roll (Head Tilt)
 
 #define BAUDRATE 1000000
-#define DEVICENAME "COM8"  // <--- CHECK YOUR COM PORT
+#define DEVICENAME "COM8"  // <--- CHECK COM PORT
 #define PROTOCOL_VERSION 1.0
 
 // Memory Addresses for AX-12A
