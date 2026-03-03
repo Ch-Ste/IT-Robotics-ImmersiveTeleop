@@ -399,7 +399,7 @@
     }
 
     // ============================================================
-    // MODE STARTUP — same as your original + calib injected
+    // MODE STARTUP — original + calib injected
     // ============================================================
     function startMode(mode) {
       if (typeof DeviceOrientationEvent.requestPermission === 'function') {
@@ -443,35 +443,86 @@
     // ============================================================
     // ORIENTATION HANDLER — your original logic, calibration offset added
     // ============================================================
+
+    function getVRHeading(alpha, beta, gamma) {
+  const d2r = Math.PI / 180;
+  const r2d = 180 / Math.PI;
+
+  const a = (alpha || 0) * d2r;
+  const b = (beta || 0) * d2r;
+  const g = (gamma || 0) * d2r;
+
+  const ca = Math.cos(a), sa = Math.sin(a);
+  const cb = Math.cos(b), sb = Math.sin(b);
+  const cg = Math.cos(g), sg = Math.sin(g);
+
+  // 1. ZXY Rotation Matrix (standard for Web DeviceOrientation)
+  const m11 = ca*cg - sa*sb*sg;
+  const m13 = ca*sg + sa*sb*cg;
+  const m21 = sa*cg + ca*sb*sg;
+  const m23 = sa*sg - ca*sb*cg;
+  const m31 = -cb*sg;
+  const m33 = cb*cg;
+
+  // 2. Extract Screen Forward (-Z) and Up (+X in Landscape Left)
+  const fwdX = -m13, fwdY = -m23, fwdZ = -m33;
+  const upX = m11, upY = m21, upZ = m31;
+
+  // 3. Calculate continuous VR angles
+  const tilt = Math.asin(fwdZ) * r2d;         // Pitch (positive is looking UP)
+  const pan = Math.atan2(fwdX, fwdY) * r2d;   // Yaw
+
+  const rLen = Math.hypot(fwdX, fwdY);
+  let roll = 0;
+  
+  if (rLen > 0.001) {
+    const rightX = fwdY / rLen;
+    const rightY = -fwdX / rLen;
+    const camUpX = rightY * fwdZ;
+    const camUpY = -rightX * fwdZ;
+    const camUpZ = rightX * fwdY - rightY * fwdX;
+
+    const uProjRight = upX * rightX + upY * rightY;
+    const uProjCamUp = upX * camUpX + upY * camUpY + upZ * camUpZ;
+    roll = Math.atan2(uProjRight, uProjCamUp) * r2d; // Roll
+  }
+
+  return { pan, tilt, roll };
+}
+    
     function handleOrientation(event) {
-      const rawAlpha = event.alpha || 0;
-      const rawBeta  = event.beta  || 0;
-      const rawGamma = event.gamma || 0;
+  // 1. Convert the raw angles into continuous VR angles instantly
+  const vr = getVRHeading(event.alpha, event.beta, event.gamma);
 
-      // Always keep lastRaw updated (used during calibration sampling)
-      lastRaw.alpha = rawAlpha;
-      lastRaw.beta  = rawBeta;
-      lastRaw.gamma = rawGamma;
+  // 2. Override lastRaw so your calibration logic uses the clean data
+  lastRaw.alpha = vr.pan;
+  lastRaw.beta  = vr.tilt;
+  lastRaw.gamma = vr.roll;
 
-      // During calibration — send motors to center, nothing else
-      if (!isCalibrated) {
-        const now = Date.now();
-        if (now - lastSentTime > THROTTLE_MS) {
-          fetch(`http://${PC_IP}:${PORT}/set_pose?a=512&b=512&c=512`, { mode: 'no-cors' }).catch(() => {});
-          lastSentTime = now;
-        }
-        return;
-      }
+  // During calibration — send motors to center, nothing else
+  if (!isCalibrated) {
+    const now = Date.now();
+    if (now - lastSentTime > THROTTLE_MS) {
+      fetch(`http://${PC_IP}:${PORT}/set_pose?a=512&b=512&c=512`, { mode: 'no-cors' }).catch(() => {});
+      lastSentTime = now;
+    }
+    return;
+  }
 
-      // ---- ONLY CHANGE vs your original: subtract calibRef offset ----
-      let degPan  = wrapDelta(rawAlpha - calibRef.alpha); // Alpha  — with wrap fix
-      let degTilt = rawBeta  - calibRef.beta;             // Beta
-      let degRoll = (rawGamma - calibRef.gamma) * 2;      // Gamma  — scaled ×2
+  // 3. Calculate Deltas (using the clean angles instead of raw ones)
+  let degPan  = wrapDelta(vr.pan - calibRef.alpha); 
+  
+  // Note: Depending on your specific robot hardware mapping, 
+  // you might need to add/remove a '-' sign here if a motor is backwards.
+  let degTilt = vr.tilt - calibRef.beta;           
+  let degRoll = vr.roll - calibRef.gamma; 
 
-      // --- APPLY SAFETY CLAMPS — identical to your original ---
-      degPan  = safeClamp('alpha', degPan);
-      degTilt = safeClamp('beta',  degTilt);
-      degRoll = safeClamp('gamma', degRoll);
+  // --- APPLY SAFETY CLAMPS ---
+  degPan  = safeClamp('alpha', degPan);
+  degTilt = safeClamp('beta',  degTilt);
+  degRoll = safeClamp('gamma', degRoll);
+
+  // ... (The rest of your THROTTLE_MS and fetch logic remains exactly the same below this line)
 
       const now = Date.now();
       if (now - lastSentTime > THROTTLE_MS) {
@@ -531,7 +582,7 @@
     }
 
     // ============================================================
-    // TEST MODE HELPERS — identical to your original
+    // TEST MODE HELPERS — original
     // ============================================================
     function setTestAxis(axis) {
       testAxis = axis;
