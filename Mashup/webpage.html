@@ -5,7 +5,7 @@
   <style>
     body { font-family: sans-serif; margin: 0; background: #1a1a1a; color: white; overflow: hidden; }
 
-    /* --- MENU --- */
+    /* --- MENU STYLES --- */
     #menu {
       position: absolute; top: 0; left: 0; width: 100vw; height: 100vh;
       display: flex; flex-direction: column; justify-content: center; align-items: center;
@@ -42,28 +42,7 @@
       overflow: hidden; margin-bottom: 12px;
     }
     #calib-bar       { height: 100%; width: 100%; background: #f39c12; border-radius: 10px; }
-    #calib-step-label { font-size: 0.95rem; color: #888; margin-bottom: 20px; }
-
-    /* Target bar (UP/DOWN steps) */
-    #calib-target-wrap { display: none; width: 70vw; margin: 10px auto 0 auto; }
-    #calib-target-inner {
-      position: relative; height: 40px;
-      background: #333; border-radius: 10px; overflow: hidden;
-    }
-    #calib-live-bar {
-      position: absolute; left: 0; top: 0; height: 100%;
-      width: 50%; background: #3498db; border-radius: 10px;
-      transition: width 0.05s;
-    }
-    #calib-target-line {
-      position: absolute; top: 0; bottom: 0; width: 4px;
-      background: #e74c3c;
-    }
-    #calib-center-mark {
-      position: absolute; left: 50%; top: 0; bottom: 0;
-      width: 2px; background: white; opacity: 0.4;
-    }
-    #calib-target-label { color: #e74c3c; font-size: 0.85rem; margin-top: 6px; }
+    #calib-step-label { font-size: 0.95rem; color: #888; }
 
     /* --- VR SPLIT SCREEN --- */
     #vr-container { display: none; width: 100vw; height: 100vh; }
@@ -128,14 +107,6 @@
     <div id="calib-hint">Turn head all the way left</div>
     <div id="calib-bar-wrap"><div id="calib-bar"></div></div>
     <div id="calib-step-label">Step 1 / 5</div>
-    <div id="calib-target-wrap">
-      <div id="calib-target-inner">
-        <div id="calib-live-bar"></div>
-        <div id="calib-target-line"></div>
-        <div id="calib-center-mark"></div>
-      </div>
-      <div id="calib-target-label">Reach the red line and hold</div>
-    </div>
   </div>
 
   <!-- ===== VR VIEW ===== -->
@@ -206,7 +177,6 @@
         <div id="test-bar-gamma" class="bar-fill" style="width:50%; background:#f39c12;">512</div>
       </div>
       <div class="safety-warning" id="warn-gamma">GAMMA AT SAFETY LIMIT</div>
-
       <div class="value-row" style="margin-top:15px;">
         <span>Motor 2 (Beta → Tilt F/B):</span>
         <span id="test-status-beta" class="active-label">ACTIVE</span>
@@ -219,7 +189,6 @@
         <div id="test-bar-beta" class="bar-fill" style="width:50%; background:#3498db;">512</div>
       </div>
       <div class="safety-warning" id="warn-beta">BETA AT SAFETY LIMIT</div>
-
       <div class="value-row" style="margin-top:15px;">
         <span>Motor 3 (Alpha → Pan):</span>
         <span id="test-status-alpha" class="active-label">ACTIVE</span>
@@ -244,9 +213,6 @@
     const THROTTLE_MS = 50;
     let   lastSentTime = 0;
 
-    // ============================================================
-    // SAFETY LIMITS
-    // ============================================================
     const SAFETY_MARGIN_DEG = 15;
     const LIMITS = {
       alpha: { min: -180 + SAFETY_MARGIN_DEG, max: 180 - SAFETY_MARGIN_DEG },
@@ -289,27 +255,19 @@
     let isCalibrated = false;
 
     let calibData = {
-      leftAlpha:   [],
-      rightAlpha:  [],
-      upBeta:      [],
-      downBeta:    [],
-      centerAlpha: [],
-      centerBeta:  [],
-      centerGamma: []
+      leftAlpha: [], rightAlpha: [],
+      upBeta: [], downBeta: [],
+      centerAlpha: [], centerBeta: [], centerGamma: []
     };
 
-    // Steps: LEFT, RIGHT, UP, DOWN, FORWARD(last = safe center)
     const CALIB_STEPS = [
-      { arrow: '⬅', label: 'Look LEFT',    hint: 'Turn head all the way left',           target: null    }, // 0
-      { arrow: '➡', label: 'Look RIGHT',   hint: 'Turn head all the way right',          target: null    }, // 1
-      { arrow: '⬆', label: 'Look UP',      hint: 'Reach the red line and hold',          target: 'max'   }, // 2
-      { arrow: '⬇', label: 'Look DOWN',    hint: 'Reach the red line and hold',          target: 'min'   }, // 3
-      { arrow: '⬛', label: 'Look FORWARD', hint: 'Hold still — this sets your center',   target: null    }, // 4
+      { arrow: '⬅', label: 'Look LEFT',    hint: 'Turn head all the way left'          },
+      { arrow: '➡', label: 'Look RIGHT',   hint: 'Turn head all the way right'         },
+      { arrow: '⬆', label: 'Look UP',      hint: 'Tilt head all the way up'            },
+      { arrow: '⬇', label: 'Look DOWN',    hint: 'Tilt head all the way down'          },
+      { arrow: '⬛', label: 'Look FORWARD', hint: 'Hold still — this sets your center'  },
     ];
-
-    const CALIB_STEP_MS      = 3000;  // duration for timed steps (ms)
-    const HOLD_MS            = 800;   // hold duration for target steps (ms)
-    const TARGET_THRESHOLD   = 0.75;  // must reach 75% of bar
+    const CALIB_STEP_MS = 3000;
 
     function startCalibration(onDone) {
       calibData = {
@@ -318,33 +276,28 @@
         centerAlpha: [], centerBeta: [], centerGamma: []
       };
 
-      const overlay    = document.getElementById('calib-overlay');
-      const arrow      = document.getElementById('calib-arrow');
-      const instr      = document.getElementById('calib-instruction');
-      const hint       = document.getElementById('calib-hint');
-      const bar        = document.getElementById('calib-bar');
-      const stepLabel  = document.getElementById('calib-step-label');
-      const targetWrap = document.getElementById('calib-target-wrap');
-      const liveBar    = document.getElementById('calib-live-bar');
-      const targetLine = document.getElementById('calib-target-line');
+      const overlay   = document.getElementById('calib-overlay');
+      const arrow     = document.getElementById('calib-arrow');
+      const instr     = document.getElementById('calib-instruction');
+      const hint      = document.getElementById('calib-hint');
+      const bar       = document.getElementById('calib-bar');
+      const stepLabel = document.getElementById('calib-step-label');
 
       overlay.style.display = 'flex';
       let stepIndex = 0;
 
       function runStep() {
         if (stepIndex >= CALIB_STEPS.length) {
-          // Compute center reference from FORWARD step
           calibRef.alpha = avg(calibData.centerAlpha);
           calibRef.beta  = avg(calibData.centerBeta);
           calibRef.gamma = avg(calibData.centerGamma);
           isCalibrated   = true;
 
-          arrow.innerText          = '✅';
-          instr.innerText          = 'Calibration Complete!';
-          hint.innerText           = 'Starting...';
-          bar.style.width          = '100%';
-          bar.style.background     = '#2ecc71';
-          targetWrap.style.display = 'none';
+          arrow.innerText      = '✅';
+          instr.innerText      = 'Calibration Complete!';
+          hint.innerText       = 'Starting...';
+          bar.style.width      = '100%';
+          bar.style.background = '#2ecc71';
 
           setTimeout(() => {
             overlay.style.display = 'none';
@@ -357,91 +310,42 @@
         const step      = CALIB_STEPS[stepIndex];
         const samples   = [];
         const startTime = performance.now();
-        let   holdStart = null;
 
-        arrow.innerText          = step.arrow;
-        instr.innerText          = step.label;
-        hint.innerText           = step.hint;
-        stepLabel.innerText      = `Step ${stepIndex + 1} / ${CALIB_STEPS.length}`;
-        bar.style.width          = '100%';
-        bar.style.background     = '#f39c12';
-
-        const isTargetStep = step.target !== null;
-        targetWrap.style.display = isTargetStep ? 'block' : 'none';
-
-        if (isTargetStep) {
-          // Red line at 80% for UP, 20% for DOWN
-          targetLine.style.left    = step.target === 'max' ? '80%' : '20%';
-          liveBar.style.background = '#3498db';
-          holdStart                = null;
-        }
+        arrow.innerText     = step.arrow;
+        instr.innerText     = step.label;
+        hint.innerText      = step.hint;
+        stepLabel.innerText = `Step ${stepIndex + 1} / ${CALIB_STEPS.length}`;
+        bar.style.width     = '100%';
+        bar.style.background = '#f39c12';
 
         function tick() {
           const elapsed = performance.now() - startTime;
+          bar.style.width = Math.max(0, 100 - (elapsed / CALIB_STEP_MS) * 100) + '%';
           samples.push({ ...lastRaw });
 
-          if (isTargetStep) {
-            // Map beta (-90 to +90) → 0–100%
-            const beta = lastRaw.beta;
-            const pct  = Math.min(Math.max(((beta + 90) / 180) * 100, 0), 100);
-            liveBar.style.width = pct + '%';
-
-            const reached = step.target === 'max'
-              ? pct >= TARGET_THRESHOLD * 100
-              : pct <= (1 - TARGET_THRESHOLD) * 100;
-
-            if (reached) {
-              if (!holdStart) holdStart = performance.now();
-              const holdPct = Math.min((performance.now() - holdStart) / HOLD_MS * 100, 100);
-              liveBar.style.background = `hsl(${holdPct * 1.2}, 80%, 45%)`;
-              bar.style.width = holdPct + '%';
-
-              if (performance.now() - holdStart >= HOLD_MS) {
-                saveStep(stepIndex, samples);
-                stepIndex++;
-                runStep();
-                return;
-              }
-            } else {
-              holdStart                = null;
-              liveBar.style.background = '#3498db';
-              bar.style.width          = '100%';
+          if (elapsed >= CALIB_STEP_MS) {
+            const aA = avg(samples.map(s => s.alpha));
+            const aB = avg(samples.map(s => s.beta));
+            const aG = avg(samples.map(s => s.gamma));
+            if (stepIndex === 0) calibData.leftAlpha.push(aA);
+            if (stepIndex === 1) calibData.rightAlpha.push(aA);
+            if (stepIndex === 2) calibData.upBeta.push(aB);
+            if (stepIndex === 3) calibData.downBeta.push(aB);
+            if (stepIndex === 4) {
+              calibData.centerAlpha.push(aA);
+              calibData.centerBeta.push(aB);
+              calibData.centerGamma.push(aG);
             }
-
-          } else {
-            // Timed step — countdown
-            const pct = Math.max(0, 100 - (elapsed / CALIB_STEP_MS) * 100);
-            bar.style.width = pct + '%';
-
-            if (elapsed >= CALIB_STEP_MS) {
-              saveStep(stepIndex, samples);
-              stepIndex++;
-              runStep();
-              return;
-            }
+            stepIndex++;
+            runStep();
+            return;
           }
-
           requestAnimationFrame(tick);
         }
         requestAnimationFrame(tick);
       }
 
       runStep();
-    }
-
-    function saveStep(idx, samples) {
-      const aA = avg(samples.map(s => s.alpha));
-      const aB = avg(samples.map(s => s.beta));
-      const aG = avg(samples.map(s => s.gamma));
-      if (idx === 0) calibData.leftAlpha.push(aA);
-      if (idx === 1) calibData.rightAlpha.push(aA);
-      if (idx === 2) calibData.upBeta.push(aB);
-      if (idx === 3) calibData.downBeta.push(aB);
-      if (idx === 4) {
-        calibData.centerAlpha.push(aA);
-        calibData.centerBeta.push(aB);
-        calibData.centerGamma.push(aG);
-      }
     }
 
     function avg(arr) {
@@ -506,7 +410,6 @@
       lastRaw.beta  = rawBeta;
       lastRaw.gamma = rawGamma;
 
-      // Hold center during calibration
       if (!isCalibrated) {
         const now = Date.now();
         if (now - lastSentTime > THROTTLE_MS) {
@@ -516,15 +419,10 @@
         return;
       }
 
-      // --- Delta from calibration center ---
-      let degPan  = wrapDelta(rawAlpha - calibRef.alpha);  // Alpha  — pan L/R
-      let degTilt = rawBeta  - calibRef.beta;              // Beta   — tilt U/D
-      let degRoll = (rawGamma - calibRef.gamma) * 2;       // Gamma  — roll L/R  ← INVERTED below
+      let degPan  = wrapDelta(rawAlpha - calibRef.alpha);   // Alpha — pan L/R
+      let degTilt = rawBeta  - calibRef.beta;               // Beta  — tilt U/D
+      let degRoll = -(rawGamma - calibRef.gamma) * 2;       // Gamma — INVERTED ← only change
 
-      // --- INVERT ROLL (tilt left → motor goes left) ---
-      degRoll = -degRoll;                                  // ← FIX: was going opposite direction
-
-      // --- Safety clamps ---
       degPan  = safeClamp('alpha', degPan);
       degTilt = safeClamp('beta',  degTilt);
       degRoll = safeClamp('gamma', degRoll);
@@ -533,9 +431,9 @@
       if (now - lastSentTime > THROTTLE_MS) {
 
         let m1, m2, m3;
-        const calcM1 = degToMotor(degRoll);        // Gamma → Motor 1 (Tilt L/R)
-        const calcM2 = degToMotor(degTilt);        // Beta  → Motor 2 (Tilt F/B)
-        const calcM3 = 1023 - degToMotor(degPan); // Alpha → Motor 3 (Pan) inverted
+        const calcM1 = degToMotor(degRoll);        // Gamma → Motor 1
+        const calcM2 = degToMotor(degTilt);        // Beta  → Motor 2
+        const calcM3 = 1023 - degToMotor(degPan); // Alpha → Motor 3 inverted
 
         if (currentMode === 'test') {
           m1 = (testAxis === 'all' || testAxis === 'gamma') ? calcM1 : 512;
