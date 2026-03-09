@@ -8,6 +8,7 @@
 #include <iostream>
 #include <thread>
 #include <mutex>
+#include <cstring>
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -24,22 +25,32 @@ extern "C" {
 cv::Mat frame_left, frame_right;
 std::mutex mtx_frames;
 
-// Callback signature fixed with 'const' for modern FFmpeg compatibility
-static int write_packet_callback(void* opaque, const uint8_t* buf, int buf_size) {
+// Modern signature: 'const uint8_t*' for the buffer parameter
+static int write_packet_cb(void* opaque, const uint8_t* buf, int buf_size) {
     int sock = *(int*)opaque;
     return (int)send(sock, (const char*)buf, buf_size, 0);
 }
 
 void stream_video(int client_sock, std::string side) {
+    std::cout << "✓ Client connected to " << side << " stream" << std::endl;
+
+    // 1. Send HTTP Header
+    std::string header = "HTTP/1.1 200 OK\r\n"
+                        "Content-Type: video/mp4\r\n"
+                        "Access-Control-Allow-Origin: *\r\n"
+                        "Connection: close\r\n\r\n";
+    send(client_sock, header.c_str(), (int)header.length(), 0);
+
+    // 2. Setup FFmpeg Format Context
     AVFormatContext* fmt_ctx = nullptr;
     avformat_alloc_output_context2(&fmt_ctx, nullptr, "mp4", nullptr);
 
     size_t avio_ctx_buff_size = 4096;
     uint8_t* avio_ctx_buffer = (uint8_t*)av_malloc(avio_ctx_buff_size);
-    AVIOContext* avio_ctx = avio_alloc_context(avio_ctx_buffer, avio_ctx_buff_size, 1, &client_sock, nullptr, write_packet_callback, nullptr);
+    AVIOContext* avio_ctx = avio_alloc_context(avio_ctx_buffer, avio_ctx_buff_size, 1, &client_sock, nullptr, write_packet_cb, nullptr);
     fmt_ctx->pb = avio_ctx;
 
-    // Use H.264. Switch to AV_CODEC_ID_HEVC for H.265 if device supports it.
+    // 3. Setup H.264 Encoder (Baseline profile for maximum mobile compatibility)
     const AVCodec* codec = avcodec_find_encoder(AV_CODEC_ID_H264);
     AVStream* stream = avformat_new_stream(fmt_ctx, codec);
     AVCodecContext* c = avcodec_alloc_context3(codec);
@@ -49,24 +60,24 @@ void stream_video(int client_sock, std::string side) {
     c->time_base = {1, 30}; 
     c->framerate = {30, 1};
     c->pix_fmt = AV_PIX_FMT_YUV420P;
-    c->bit_rate = 2000000;
-    c->gop_size = 15; 
+    c->bit_rate = 2500000;
+    c->gop_size = 10; // Frequent keyframes allow browser to "jump in" quickly
 
     av_opt_set(c->priv_data, "preset", "ultrafast", 0);
     av_opt_set(c->priv_data, "tune", "zerolatency", 0);
+    // Force baseline profile to ensure Android hardware decoding works
+    av_opt_set(c->priv_data, "profile", "baseline", 0);
+
     avcodec_open2(c, codec, nullptr);
     avcodec_parameters_from_context(stream->codecpar, c);
 
-    // CRITICAL: Muxer flags for Fragmented MP4 (fMP4)
+    // 4. Fragmented MP4 Flags
     AVDictionary* opts = nullptr;
     av_dict_set(&opts, "movflags", "empty_moov+omit_tfhd_offset+frag_keyframe+default_base_moof", 0);
     
-    // HTTP Headers for browser compatibility
-    std::string header = "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n";
-    send(client_sock, header.c_str(), (int)header.length(), 0);
-
     if (avformat_write_header(fmt_ctx, &opts) < 0) return;
 
+    // 5. Processing Loop
     SwsContext* sws = sws_getContext(WIDTH, HEIGHT, AV_PIX_FMT_BGR24, WIDTH, HEIGHT, AV_PIX_FMT_YUV420P, SWS_BILINEAR, nullptr, nullptr, nullptr);
     AVFrame* frame = av_frame_alloc();
     frame->format = c->pix_fmt; 
@@ -102,28 +113,28 @@ void stream_video(int client_sock, std::string side) {
     }
 }
 
-void capture_thread(int id, bool is_left) {
+void capture_loop(int id, bool is_left) {
     cv::VideoCapture cap(id);
-    cv::Mat t;
+    cv::Mat tmp;
     while(true) {
-        if(cap.read(t)) {
+        if(cap.read(tmp)) {
             std::lock_guard<std::mutex> l(mtx_frames);
-            if(is_left) frame_left = t.clone(); else frame_right = t.clone();
+            if(is_left) frame_left = tmp.clone(); else frame_right = tmp.clone();
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
 }
 
 int main() {
     signal(SIGPIPE, SIG_IGN);
-    std::thread(capture_thread, 0, true).detach();
-    std::thread(capture_thread, 1, false).detach();
+    std::thread(capture_loop, 0, true).detach();
+    std::thread(capture_loop, 1, false).detach();
 
     int server = socket(AF_INET, SOCK_STREAM, 0);
     int opt = 1;
     setsockopt(server, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
 
-    // FIX: Avoid narrowing conversion error on macOS
+    // FIX: Manual initialization to avoid narrowing error on macOS
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
@@ -131,25 +142,23 @@ int main() {
     addr.sin_port = htons(PORT);
 
     if (bind(server, (struct sockaddr*)&addr, sizeof(addr)) < 0) {
-        std::cerr << "Bind failed" << std::endl;
+        std::cerr << "✗ Bind failed" << std::endl;
         return -1;
     }
     
     listen(server, 5);
-    std::cout << "fMP4 Server running on port " << PORT << std::endl;
+    std::cout << "✓ fMP4 Server running on port " << PORT << std::endl;
 
     while (true) {
         int client = accept(server, nullptr, nullptr);
-        char buf[512]; 
-        ssize_t n = recv(client, buf, 512, 0);
+        char buf[1024]; 
+        ssize_t n = recv(client, buf, 1024, 0);
         if (n > 0) {
             std::string r(buf);
             if (r.find("/video_left") != std::string::npos) std::thread(stream_video, client, "left").detach();
             else if (r.find("/video_right") != std::string::npos) std::thread(stream_video, client, "right").detach();
             else close(client);
-        } else {
-            close(client);
-        }
+        } else close(client);
     }
     return 0;
 }

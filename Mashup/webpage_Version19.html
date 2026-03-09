@@ -6,52 +6,76 @@
     <title>fMP4 VR Stream</title>
     <style>
         body { background: #000; margin: 0; display: flex; height: 100vh; overflow: hidden; font-family: sans-serif; }
-        video { width: 50%; height: 100%; object-fit: cover; border: 1px solid #222; }
-        #overlay { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 100; }
-        button { padding: 20px 40px; font-size: 20px; background: #0f0; border: none; border-radius: 10px; cursor: pointer; font-weight: bold; }
+        video { width: 50%; height: 100%; object-fit: cover; border: 1px solid #111; }
+        #overlay { 
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%; 
+            background: rgba(0,0,0,0.8); display: flex; align-items: center; 
+            justify-content: center; z-index: 100; flex-direction: column;
+        }
+        button { 
+            padding: 20px 40px; font-size: 24px; background: #0f0; 
+            border: none; border-radius: 50px; cursor: pointer; font-weight: bold; 
+            box-shadow: 0 0 20px #0f0;
+        }
+        .status { color: #888; margin-top: 15px; font-family: monospace; }
     </style>
 </head>
 <body>
-    <div id="overlay"><button onclick="startStreams()">START VR STREAM</button></div>
+    <div id="overlay">
+        <button onclick="start()">START VR FEED</button>
+        <div class="status" id="status">Ready to connect...</div>
+    </div>
+    
     <video id="left" autoplay playsinline muted></video>
     <video id="right" autoplay playsinline muted></video>
 
     <script>
         const SERVER_IP = "172.30.152.62"; 
-        const SERVER_PORT = "2600";
+        const PORT = "2600";
 
-        function setupMSE(videoElement, side) {
+        async function connectStream(side) {
+            const video = document.getElementById(side);
             const ms = new MediaSource();
-            videoElement.src = URL.createObjectURL(ms);
+            video.src = URL.createObjectURL(ms);
 
             ms.addEventListener('sourceopen', async () => {
-                // Mime type for H.264
+                // Baseline H.264 profile is best for Android hardware
                 const sb = ms.addSourceBuffer('video/mp4; codecs="avc1.42E01E"');
                 
                 try {
-                    const response = await fetch(`http://${SERVER_IP}:${SERVER_PORT}/video_${side}`);
+                    const response = await fetch(`http://${SERVER_IP}:${PORT}/video_${side}`);
                     const reader = response.body.getReader();
 
                     while (true) {
                         const { done, value } = await reader.read();
                         if (done) break;
                         
+                        // Buffer management: Wait if decoder is busy
+                        if (sb.updating) {
+                            await new Promise(resolve => sb.onupdateend = resolve);
+                        }
+                        
                         sb.appendBuffer(value);
-                        // Wait for the buffer to be ready for the next chunk
-                        await new Promise(resolve => {
-                            sb.onupdateend = resolve;
-                        });
+
+                        // Latency Control: Keep the stream near the edge
+                        if (video.buffered.length > 0) {
+                            const end = video.buffered.end(video.buffered.length - 1);
+                            if (end - video.currentTime > 0.4) {
+                                video.currentTime = end - 0.1;
+                            }
+                        }
                     }
                 } catch (e) {
-                    console.error("Stream error:", e);
+                    console.error(`${side} stream error:`, e);
+                    document.getElementById('status').innerText = `Error connecting to ${side}`;
                 }
             });
         }
 
-        function startStreams() {
+        function start() {
             document.getElementById('overlay').style.display = 'none';
-            setupMSE(document.getElementById('left'), 'left');
-            setupMSE(document.getElementById('right'), 'right');
+            connectStream('left');
+            connectStream('right');
         }
     </script>
 </body>

@@ -2,13 +2,13 @@ cmake_minimum_required(VERSION 3.15)
 project(VRTelepresence)
 
 set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Find OpenCV
-find_package(OpenCV REQUIRED COMPONENTS core videoio imgproc)
+# 1. OpenCV
+find_package(OpenCV REQUIRED)
 
-# FFmpeg Detection (macOS Homebrew pathing)
+# 2. FFmpeg Detection
 if(APPLE)
+    # macOS Logic
     if(EXISTS /opt/homebrew)
         set(BREW_PREFIX /opt/homebrew)
     else()
@@ -24,6 +24,7 @@ if(APPLE)
     )
     set(X264_LIBRARIES ${BREW_PREFIX}/lib/libx264.dylib)
 else()
+    # Linux Logic
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(FFMPEG REQUIRED libavformat libavcodec libavutil libswscale)
     pkg_check_modules(X264 x264)
@@ -31,16 +32,8 @@ endif()
 
 add_executable(vr_server_h264 main_h264.cpp)
 
-target_include_directories(vr_server_h264 PRIVATE 
-    ${OpenCV_INCLUDE_DIRS} 
-    ${FFMPEG_INCLUDE_DIRS}
-)
-
-target_link_libraries(vr_server_h264 
-    ${OpenCV_LIBS} 
-    ${FFMPEG_LIBRARIES}
-    ${X264_LIBRARIES}
-)
+target_include_directories(vr_server_h264 PRIVATE ${OpenCV_INCLUDE_DIRS} ${FFMPEG_INCLUDE_DIRS})
+target_link_libraries(vr_server_h264 ${OpenCV_LIBS} ${FFMPEG_LIBRARIES} ${X264_LIBRARIES})
 
 if(UNIX AND NOT APPLE)
     target_link_libraries(vr_server_h264 pthread)
