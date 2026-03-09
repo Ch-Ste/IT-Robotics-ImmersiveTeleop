@@ -3,103 +3,50 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-    <title>VR Command Center - Glass UI</title>
+    <title>VR Command Center - Pro</title>
     <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;600;700&display=swap" rel="stylesheet">
     <style>
-        :root { 
-            --neon: #00ffcc; /* Upgraded to a sleek Cyber-Cyan/Green */
-            --neon-dim: rgba(0, 255, 204, 0.2);
-            --bg-dark: #05080f; 
-            --glass-bg: rgba(10, 15, 25, 0.65); 
-        }
+        :root { --neon: #00ffcc; --neon-dim: rgba(0, 255, 204, 0.2); --bg-dark: #05080f; --glass-bg: rgba(10, 15, 25, 0.65); }
+        body { background: var(--bg-dark); margin: 0; display: flex; height: 100vh; overflow: hidden; font-family: 'Rajdhani', sans-serif; color: white; }
         
-        body { 
-            background: var(--bg-dark); margin: 0; display: flex; height: 100vh; 
-            overflow: hidden; font-family: 'Rajdhani', sans-serif; color: white; 
-        }
-        
-        /* Viewport & Crosshairs */
         .viewport { position: relative; width: 50%; height: 100%; overflow: hidden; border-right: 1px solid #111; background: #000; }
         .stream { width: 100%; height: 100%; object-fit: cover; }
         
         .crosshair {
-            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
-            width: 30px; height: 30px; pointer-events: none; opacity: 0.5;
-            background: 
-                linear-gradient(to right, transparent 45%, var(--neon) 45%, var(--neon) 55%, transparent 55%),
-                linear-gradient(to bottom, transparent 45%, var(--neon) 45%, var(--neon) 55%, transparent 55%);
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 30px; height: 30px; pointer-events: none; opacity: 0.5;
+            background: linear-gradient(to right, transparent 45%, var(--neon) 45%, var(--neon) 55%, transparent 55%),
+                        linear-gradient(to bottom, transparent 45%, var(--neon) 45%, var(--neon) 55%, transparent 55%);
             border: 1px solid var(--neon-dim); border-radius: 50%; display: none;
         }
 
-        /* Glassmorphism Panels */
-        #overlay { 
-            position: absolute; inset: 0; background: radial-gradient(circle, rgba(5,8,15,0.8) 0%, #000 100%); 
-            display: flex; align-items: center; justify-content: center; z-index: 3000; 
-        }
-        
-        .panel { 
-            background: var(--glass-bg); padding: 35px; border: 1px solid rgba(255,255,255,0.1); 
-            border-radius: 16px; text-align: center; width: 340px; 
-            backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-            box-shadow: 0 20px 50px rgba(0,0,0,0.5), inset 0 0 20px var(--neon-dim);
-        }
+        #overlay { position: absolute; inset: 0; background: radial-gradient(circle, rgba(5,8,15,0.8) 0%, #000 100%); display: flex; align-items: center; justify-content: center; z-index: 3000; }
+        .panel { background: var(--glass-bg); padding: 35px; border: 1px solid rgba(255,255,255,0.1); border-radius: 16px; text-align: center; width: 340px; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: 0 20px 50px rgba(0,0,0,0.5), inset 0 0 20px var(--neon-dim); }
 
-        /* Calibration Overlay */
-        #calib-overlay {
-            display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.95);
-            z-index: 5000; flex-direction: column; justify-content: center; align-items: center; text-align: center;
-        }
+        #calib-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.95); z-index: 5000; flex-direction: column; justify-content: center; align-items: center; text-align: center; }
         #calib-arrow { font-size: 5rem; color: var(--neon); margin-bottom: 10px; text-shadow: 0 0 20px var(--neon); }
         #calib-bar-wrap { width: 60vw; height: 6px; background: rgba(255,255,255,0.1); border-radius: 10px; margin: 20px 0; overflow: hidden; }
         #calib-bar { height: 100%; width: 0%; background: var(--neon); box-shadow: 0 0 15px var(--neon); }
 
-        /* Fancy Buttons */
         .res-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 25px; }
-        .res-btn { 
-            padding: 12px 5px; background: rgba(255,255,255,0.03); color: #888; 
-            border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; cursor: pointer; 
-            font-weight: 600; font-size: 15px; font-family: 'Rajdhani', sans-serif;
-            letter-spacing: 1px; transition: all 0.3s ease;
-        }
+        .res-btn { padding: 12px 5px; background: rgba(255,255,255,0.03); color: #888; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 15px; font-family: 'Rajdhani', sans-serif; letter-spacing: 1px; transition: all 0.3s ease; }
         .res-btn:hover { background: rgba(255,255,255,0.1); color: #fff; }
-        .res-btn.active { 
-            background: var(--neon-dim); color: var(--neon); 
-            border-color: var(--neon); box-shadow: 0 0 15px var(--neon-dim); 
-        }
+        .res-btn.active { background: var(--neon-dim); color: var(--neon); border-color: var(--neon); box-shadow: 0 0 15px var(--neon-dim); }
 
-        .action-btn { 
-            width: 100%; padding: 18px; border-radius: 8px; font-weight: 700; cursor: pointer; 
-            border: none; text-transform: uppercase; font-size: 18px; font-family: 'Rajdhani', sans-serif;
-            letter-spacing: 2px; transition: all 0.2s;
-        }
+        .action-btn { width: 100%; padding: 18px; border-radius: 8px; font-weight: 700; cursor: pointer; border: none; text-transform: uppercase; font-size: 18px; font-family: 'Rajdhani', sans-serif; letter-spacing: 2px; transition: all 0.2s; margin-bottom: 10px; }
         .primary { background: var(--neon); color: #000; box-shadow: 0 0 20px var(--neon-dim); }
         .primary:active { transform: scale(0.97); }
+        .outline { background: transparent; border: 1px solid var(--neon-dim); color: var(--neon); }
+        .outline:hover { background: rgba(0, 255, 204, 0.05); }
         
-        /* High-Tech HUD */
-        #hud { 
-            position: absolute; top: 20px; left: 50%; transform: translateX(-50%); display: none; gap: 40px; 
-            background: var(--glass-bg); padding: 10px 30px; border-radius: 30px; 
-            border: 1px solid rgba(255,255,255,0.1); backdrop-filter: blur(10px); z-index: 2000; 
-        }
+        #hud { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); display: none; gap: 40px; background: var(--glass-bg); padding: 10px 30px; border-radius: 30px; border: 1px solid rgba(255,255,255,0.1); backdrop-filter: blur(10px); z-index: 2000; }
         .hud-metric { display: flex; flex-direction: column; align-items: center; }
         .hud-label { font-size: 12px; color: #888; text-transform: uppercase; letter-spacing: 1px; font-weight: 600; }
         .hud-value { font-size: 22px; font-weight: 700; color: var(--neon); text-shadow: 0 0 10px var(--neon-dim); }
         
-        .danger { 
-            background: rgba(255, 50, 50, 0.2); color: #ff5555; border: 1px solid #ff5555;
-            position: fixed; bottom: 20px; right: 20px; width: auto; z-index: 4000; 
-            display: none; padding: 12px 25px; border-radius: 30px; font-weight: 700; 
-            cursor: pointer; font-family: 'Rajdhani'; letter-spacing: 1px; transition: 0.3s;
-        }
+        .danger { background: rgba(255, 50, 50, 0.2); color: #ff5555; border: 1px solid #ff5555; position: fixed; bottom: 20px; right: 20px; width: auto; z-index: 4000; display: none; padding: 12px 25px; border-radius: 30px; font-weight: 700; cursor: pointer; font-family: 'Rajdhani'; letter-spacing: 1px; transition: 0.3s; }
         .danger:hover { background: #ff5555; color: #fff; box-shadow: 0 0 20px rgba(255,50,50,0.5); }
-
-        .pulse-dot {
-            display: inline-block; width: 8px; height: 8px; background: #ff3333; 
-            border-radius: 50%; margin-right: 8px; animation: pulse 1.5s infinite;
-        }
+        .pulse-dot { display: inline-block; width: 8px; height: 8px; background: #ff3333; border-radius: 50%; margin-right: 8px; animation: pulse 1.5s infinite; }
         @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(255,50,50,0.7); } 70% { box-shadow: 0 0 0 10px rgba(255,50,50,0); } 100% { box-shadow: 0 0 0 0 rgba(255,50,50,0); } }
-        
-        /* Flash effect for re-centering */
         #flash { position: fixed; inset: 0; background: var(--neon); z-index: 9999; opacity: 0; pointer-events: none; transition: opacity 0.2s; }
     </style>
 </head>
@@ -112,6 +59,7 @@
         <h2 style="font-size: 36px; margin-bottom: 0;">ALIGN HEADSET</h2>
         <p style="color: #aaa; font-size: 18px;">Hold perfectly still to calibrate zero-point...</p>
         <div id="calib-bar-wrap"><div id="calib-bar"></div></div>
+        <button class="action-btn outline" style="width: auto; padding: 10px 30px;" onclick="finishCalibration(true)">SKIP</button>
     </div>
 
     <div id="overlay">
@@ -129,6 +77,7 @@
             </div>
 
             <button class="action-btn primary" onclick="runCalibration()">INITIALIZE LINK</button>
+            <button class="action-btn outline" onclick="finishCalibration(true)">QUICK LINK (SKIP)</button>
             
             <p style="font-size: 13px; color: #666; margin-top: 20px; border-top: 1px solid rgba(255,255,255,0.05); padding-top: 15px;">
                 Press <b>Volume Key</b> to start inside headset.
@@ -144,14 +93,8 @@
 
     <button id="btnDisconnect" class="danger" onclick="disconnect()">TERMINATE SESSION</button>
 
-    <div class="viewport">
-        <div class="crosshair"></div>
-        <img id="left" class="stream">
-    </div>
-    <div class="viewport">
-        <div class="crosshair"></div>
-        <img id="right" class="stream">
-    </div>
+    <div class="viewport"><div class="crosshair"></div><img id="left" class="stream" decoding="async"></div>
+    <div class="viewport"><div class="crosshair"></div><img id="right" class="stream" decoding="async"></div>
 
     <script>
         const IP = "172.30.152.62", PORT = "2600";
@@ -166,18 +109,13 @@
             btnElement.classList.add('active');
         }
 
-        // Handles Volume Buttons for BOTH starting the stream AND re-centering mid-stream
         function handlePhysicalButton(e) {
             const keys = ["AudioVolumeUp", "AudioVolumeDown", "VolumeUp", "VolumeDown"];
             if (keys.includes(e.key) || keys.includes(e.code)) {
                 e.preventDefault();
-                
-                // If not started yet, run the 3-second calibration
                 if (!isCalibrated && document.getElementById('calib-overlay').style.display !== 'flex') {
                     runCalibration();
-                } 
-                // If ALREADY streaming, trigger an instant re-center
-                else if (isCalibrated) {
+                } else if (isCalibrated) {
                     recenterInstant();
                 }
             }
@@ -185,17 +123,13 @@
 
         window.addEventListener('keydown', handlePhysicalButton);
         window.addEventListener('keyup', handlePhysicalButton);
-
         window.addEventListener('deviceorientation', (e) => {
             lastRaw = { alpha: e.alpha || 0, beta: e.beta || 0, gamma: e.gamma || 0 };
             if(isCalibrated) handleMovement();
         }, true);
 
-        // Instant Re-center logic
         function recenterInstant() {
             calibRef = {...lastRaw};
-            
-            // Flash screen to give user feedback that it re-centered
             const flash = document.getElementById('flash');
             flash.style.opacity = '0.3';
             setTimeout(() => { flash.style.opacity = '0'; }, 150);
@@ -206,47 +140,39 @@
             document.getElementById('overlay').style.display = 'none';
             document.getElementById('calib-overlay').style.display = 'flex';
             
-            let start = Date.now();
-            let duration = 3000;
-
+            let start = Date.now(), duration = 3000;
             let timer = setInterval(() => {
                 let elapsed = Date.now() - start;
-                let pct = (elapsed / duration) * 100;
-                document.getElementById('calib-bar').style.width = pct + '%';
-                
+                document.getElementById('calib-bar').style.width = ((elapsed / duration) * 100) + '%';
                 if(elapsed >= duration) {
                     clearInterval(timer);
-                    calibRef = {...lastRaw};
-                    isCalibrated = true;
-                    document.getElementById('calib-overlay').style.display = 'none';
-                    startStream();
+                    finishCalibration(false);
                 }
             }, 50);
+        }
+
+        function finishCalibration(skipped) {
+            if(!skipped) calibRef = {...lastRaw};
+            isCalibrated = true;
+            document.getElementById('calib-overlay').style.display = 'none';
+            document.getElementById('overlay').style.display = 'none';
+            startStream();
         }
 
         function handleMovement() {
             const now = Date.now();
             if (now - lastSent < 50) return; // 20Hz cap
-
-            let a = Math.round(512 + (lastRaw.alpha - calibRef.alpha)); 
-            let b = Math.round(512 + (lastRaw.beta - calibRef.beta));
-            let g = Math.round(512 + (lastRaw.gamma - calibRef.gamma));
-
-            a = Math.max(0, Math.min(1023, a));
-            b = Math.max(0, Math.min(1023, b));
-            g = Math.max(0, Math.min(1023, g));
-
+            let a = Math.max(0, Math.min(1023, Math.round(512 + (lastRaw.alpha - calibRef.alpha))));
+            let b = Math.max(0, Math.min(1023, Math.round(512 + (lastRaw.beta - calibRef.beta))));
+            let g = Math.max(0, Math.min(1023, Math.round(512 + (lastRaw.gamma - calibRef.gamma))));
             fetch(`http://${IP}:${PORT}/set_pose?a=${a}&b=${b}&c=${g}`, { mode: 'no-cors' }).catch(() => {});
             lastSent = now;
         }
 
         function startStream() {
             const ts = Date.now();
-            
             document.getElementById('hud').style.display = 'flex';
             document.getElementById('btnDisconnect').style.display = 'block';
-            
-            // Turn on crosshairs
             document.querySelectorAll('.crosshair').forEach(c => c.style.display = 'block');
             
             document.getElementById('left').src = `http://${IP}:${PORT}/video_left?res=${currentRes}&t=${ts}`;
@@ -254,10 +180,7 @@
             
             monitorAbort = new AbortController();
             startMonitoring(`http://${IP}:${PORT}/video_left?res=${currentRes}&t=${ts}`, monitorAbort.signal);
-            
-            if (document.documentElement.requestFullscreen) {
-                document.documentElement.requestFullscreen().catch(() => {});
-            }
+            if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
         }
 
         function disconnect() {
@@ -280,8 +203,7 @@
                 while (true) {
                     const { done, value } = await reader.read();
                     if (done) break;
-                    frameCount++; 
-                    totalBytes += value.length;
+                    frameCount++; totalBytes += value.length;
                     let now = performance.now();
                     if (now - lastTime > 1000) {
                         let sec = (now - lastTime) / 1000;
