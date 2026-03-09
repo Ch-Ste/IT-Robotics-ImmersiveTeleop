@@ -1,0 +1,153 @@
+cmake_minimum_required(VERSION 3.15)
+project(RobotTeleopresence)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# ===== BUILD OPTIONS =====
+option(BUILD_MJPEG "Build MJPEG version" ON)
+option(BUILD_H264 "Build H.264 version" ON)
+option(BUILD_AUDIO "Build audio test" OFF)
+
+# ===== PLATFORM DETECTION =====
+if(APPLE)
+    message(STATUS "Platform: macOS")
+    set(MACOS TRUE)
+elseif(UNIX AND NOT APPLE)
+    message(STATUS "Platform: Linux")
+    set(LINUX TRUE)
+elseif(WIN32)
+    message(STATUS "Platform: Windows")
+    set(WINDOWS TRUE)
+endif()
+
+# ===== OpenCV =====
+find_package(OpenCV REQUIRED COMPONENTS core videoio)
+message(STATUS "OpenCV: ${OpenCV_VERSION}")
+
+# ===== FFmpeg (for H.264) =====
+if(BUILD_H264)
+    if(LINUX)
+        find_package(PkgConfig REQUIRED)
+        pkg_check_modules(FFMPEG REQUIRED libavcodec libavformat libavutil libswscale)
+        
+    elseif(MACOS)
+        if(EXISTS /opt/homebrew)
+            set(BREW_PREFIX /opt/homebrew)
+        else()
+            set(BREW_PREFIX /usr/local)
+        endif()
+        
+        find_path(FFMPEG_INCLUDE_DIR libavcodec/avcodec.h PATHS ${BREW_PREFIX}/include)
+        find_library(AVCODEC_LIBRARY avcodec PATHS ${BREW_PREFIX}/lib)
+        find_library(AVFORMAT_LIBRARY avformat PATHS ${BREW_PREFIX}/lib)
+        find_library(AVUTIL_LIBRARY avutil PATHS ${BREW_PREFIX}/lib)
+        find_library(SWSCALE_LIBRARY swscale PATHS ${BREW_PREFIX}/lib)
+        
+        set(FFMPEG_INCLUDE_DIRS ${FFMPEG_INCLUDE_DIR})
+        set(FFMPEG_LIBRARIES ${AVCODEC_LIBRARY} ${AVFORMAT_LIBRARY} ${AVUTIL_LIBRARY} ${SWSCALE_LIBRARY})
+    endif()
+    
+    if(FFMPEG_LIBRARIES)
+        message(STATUS "FFmpeg: Found")
+    else()
+        message(STATUS "FFmpeg: NOT FOUND - H.264 build will be skipped")
+        set(BUILD_H264 OFF)
+    endif()
+endif()
+
+# ===== Dynamixel SDK =====
+find_library(DYNAMIXEL_SDK NAMES dynamixel_sdk dxl 
+    PATHS /usr/local/lib /opt/homebrew/lib /opt/local/lib)
+find_path(DYNAMIXEL_INCLUDE_DIR NAME dynamixel_sdk.h 
+    PATHS /usr/local/include /opt/homebrew/include /opt/local/include)
+
+if(DYNAMIXEL_SDK AND DYNAMIXEL_INCLUDE_DIR)
+    message(STATUS "Dynamixel SDK: Found")
+else()
+    message(STATUS "Dynamixel SDK: NOT FOUND - building without motor control")
+    set(DYNAMIXEL_SDK "")
+    set(DYNAMIXEL_INCLUDE_DIR "")
+endif()
+
+# ===== MJPEG BUILD =====
+if(BUILD_MJPEG)
+    add_executable(robot_mjpeg main_mjpeg.cpp)
+    
+    target_include_directories(robot_mjpeg PRIVATE
+        ${OpenCV_INCLUDE_DIRS}
+        ${DYNAMIXEL_INCLUDE_DIR}
+    )
+    
+    target_link_libraries(robot_mjpeg
+        ${OpenCV_LIBS}
+        ${DYNAMIXEL_SDK}
+    )
+    
+    if(LINUX)
+        target_link_libraries(robot_mjpeg pthread)
+    elseif(WINDOWS)
+        target_link_libraries(robot_mjpeg ws2_32)
+    endif()
+    
+    message(STATUS "MJPEG target: robot_mjpeg")
+endif()
+
+# ===== H.264 BUILD =====
+if(BUILD_H264)
+    add_executable(robot_h264 main_h264_ffmpeg.cpp)
+    
+    target_include_directories(robot_h264 PRIVATE
+        ${OpenCV_INCLUDE_DIRS}
+        ${FFMPEG_INCLUDE_DIRS}
+        ${DYNAMIXEL_INCLUDE_DIR}
+    )
+    
+    target_link_libraries(robot_h264
+        ${OpenCV_LIBS}
+        ${FFMPEG_LIBRARIES}
+        ${DYNAMIXEL_SDK}
+    )
+    
+    if(LINUX)
+        target_link_libraries(robot_h264 pthread)
+    elseif(WINDOWS)
+        target_link_libraries(robot_h264 ws2_32)
+    endif()
+    
+    message(STATUS "H.264 target: robot_h264")
+endif()
+
+# ===== AUDIO TEST BUILD (Optional) =====
+if(BUILD_AUDIO)
+    if(MACOS)
+        add_executable(audio_test audio_test_macos.cpp)
+        target_link_libraries(audio_test 
+            "-framework CoreAudio" 
+            "-framework AudioToolbox"
+        )
+        message(STATUS "Audio test target: audio_test")
+    else()
+        message(STATUS "Audio test: Only supported on macOS")
+    endif()
+endif()
+
+# ===== COMPILER FLAGS =====
+if(MSVC)
+    add_compile_options(/W4)
+else()
+    add_compile_options(-Wall -Wextra -Wpedantic)
+endif()
+
+# ===== SUMMARY =====
+message(STATUS "")
+message(STATUS "=== Build Summary ===")
+message(STATUS "MJPEG Version: ${BUILD_MJPEG}")
+message(STATUS "H.264 Version: ${BUILD_H264}")
+message(STATUS "Audio Test: ${BUILD_AUDIO}")
+message(STATUS "")
+message(STATUS "To build:")
+message(STATUS "  mkdir build && cd build")
+message(STATUS "  cmake ..")
+message(STATUS "  make")
+message(STATUS "")

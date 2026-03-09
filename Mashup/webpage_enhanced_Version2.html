@@ -1,0 +1,1009 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Stereoscopic VR Viewer - Professional Edition</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background: linear-gradient(135deg, #0f0f0f 0%, #1a1a2e 100%);
+      color: #e0e0e0;
+      overflow: hidden;
+      height: 100vh;
+    }
+
+    /* ===== MENU STYLES ===== */
+    #menu {
+      position: absolute; top: 0; left: 0; width: 100vw; height: 100vh;
+      display: flex; flex-direction: column; justify-content: center; align-items: center;
+      background: linear-gradient(135deg, #0f0f0f 0%, #1a1a2e 100%);
+      z-index: 10;
+      gap: 20px;
+    }
+
+    #menu h1 {
+      font-size: 3.5rem;
+      margin-bottom: 20px;
+      background: linear-gradient(45deg, #00d4ff, #0099ff);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      font-weight: 800;
+      letter-spacing: -2px;
+    }
+
+    #menu p {
+      font-size: 1.2rem;
+      color: #888;
+      margin-bottom: 40px;
+    }
+
+    button {
+      padding: 16px 40px;
+      margin: 10px;
+      font-size: 1.1rem;
+      cursor: pointer;
+      background: linear-gradient(135deg, #007bff, #0056b3);
+      color: white;
+      border: none;
+      border-radius: 12px;
+      min-width: 280px;
+      font-weight: 600;
+      transition: all 0.3s ease;
+      box-shadow: 0 8px 25px rgba(0, 123, 255, 0.3);
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+
+    button:hover {
+      transform: translateY(-3px);
+      box-shadow: 0 12px 35px rgba(0, 123, 255, 0.5);
+      background: linear-gradient(135deg, #0056b3, #003d82);
+    }
+
+    button:active { transform: translateY(-1px); }
+
+    button.secondary {
+      background: linear-gradient(135deg, #6c757d, #5a6268);
+      box-shadow: 0 8px 25px rgba(108, 117, 125, 0.3);
+    }
+
+    button.secondary:hover {
+      background: linear-gradient(135deg, #5a6268, #495057);
+      box-shadow: 0 12px 35px rgba(108, 117, 125, 0.5);
+    }
+
+    button.test {
+      background: linear-gradient(135deg, #28a745, #1e7e34);
+      box-shadow: 0 8px 25px rgba(40, 167, 69, 0.3);
+    }
+
+    button.test:hover {
+      background: linear-gradient(135deg, #1e7e34, #145a27);
+      box-shadow: 0 12px 35px rgba(40, 167, 69, 0.5);
+    }
+
+    /* ===== CALIBRATION OVERLAY ===== */
+    #calib-overlay {
+      display: none;
+      position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+      background: rgba(0, 0, 0, 0.98);
+      z-index: 2000;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      text-align: center;
+    }
+
+    #calib-arrow {
+      font-size: 8rem;
+      margin-bottom: 20px;
+      animation: pulse-arrow 1s ease-in-out infinite;
+    }
+
+    @keyframes pulse-arrow {
+      0%, 100% { transform: scale(1) translateY(0); }
+      50% { transform: scale(1.1) translateY(10px); }
+    }
+
+    #calib-instruction {
+      font-size: 2rem;
+      font-weight: bold;
+      margin-bottom: 15px;
+      color: #00d4ff;
+    }
+
+    #calib-hint {
+      font-size: 1.1rem;
+      color: #aaa;
+      margin-bottom: 40px;
+    }
+
+    #calib-bar-wrap {
+      width: 80vw;
+      height: 20px;
+      background: #333;
+      border-radius: 15px;
+      overflow: hidden;
+      margin-bottom: 20px;
+      box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.5);
+    }
+
+    #calib-bar {
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(90deg, #00d4ff, #0099ff);
+      border-radius: 15px;
+      box-shadow: 0 0 20px rgba(0, 212, 255, 0.6);
+    }
+
+    #calib-step-label {
+      font-size: 1rem;
+      color: #888;
+    }
+
+    /* ===== VR SPLIT SCREEN ===== */
+    #vr-container {
+      display: none;
+      width: 100vw;
+      height: 100vh;
+      position: relative;
+      background: #000;
+    }
+
+    .eye {
+      width: 50%;
+      height: 100%;
+      float: left;
+      border-right: 3px solid #00d4ff;
+      box-sizing: border-box;
+      position: relative;
+      overflow: hidden;
+      background: #111;
+    }
+
+    .eye:last-child { border-right: none; }
+
+    .stream-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .eye-label {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      background: rgba(0, 212, 255, 0.8);
+      color: black;
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 0.9rem;
+      font-weight: bold;
+      z-index: 5;
+    }
+
+    .vr-stats {
+      position: absolute;
+      bottom: 10px;
+      right: 10px;
+      background: rgba(0, 0, 0, 0.7);
+      color: #00d4ff;
+      padding: 10px 15px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      font-family: 'Courier New', monospace;
+      z-index: 5;
+      border: 1px solid #00d4ff;
+    }
+
+    .vr-stats-item {
+      margin: 4px 0;
+    }
+
+    .back-btn {
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      background: linear-gradient(135deg, #dc3545, #c82333);
+      padding: 12px 24px;
+      color: white;
+      text-decoration: none;
+      border-radius: 8px;
+      z-index: 100;
+      cursor: pointer;
+      font-weight: 600;
+      border: none;
+      transition: all 0.3s ease;
+      box-shadow: 0 8px 25px rgba(220, 53, 69, 0.3);
+    }
+
+    .back-btn:hover {
+      transform: translateY(-3px);
+      box-shadow: 0 12px 35px rgba(220, 53, 69, 0.5);
+      background: linear-gradient(135deg, #c82333, #a71d2a);
+    }
+
+    /* ===== DATA / TEST DASHBOARD ===== */
+    #data-container, #test-container {
+      display: none;
+      padding: 40px;
+      overflow-y: auto;
+      max-height: 100vh;
+      background: linear-gradient(135deg, #0f0f0f 0%, #1a1a2e 100%);
+    }
+
+    .data-card {
+      background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+      padding: 25px;
+      border-radius: 12px;
+      max-width: 500px;
+      margin-bottom: 25px;
+      border-left: 4px solid #00d4ff;
+      box-shadow: 0 8px 25px rgba(0, 0, 0, 0.5);
+    }
+
+    .data-card h2 {
+      color: #00d4ff;
+      margin-bottom: 15px;
+      font-size: 1.3rem;
+      font-weight: 700;
+    }
+
+    .value-row {
+      display: flex;
+      justify-content: space-between;
+      margin: 12px 0;
+      border-bottom: 1px solid #333;
+      padding-bottom: 8px;
+      color: #e0e0e0;
+    }
+
+    .value-row span:first-child {
+      color: #aaa;
+      font-weight: 500;
+    }
+
+    .value-row span:last-child {
+      color: #00d4ff;
+      font-weight: 600;
+      font-family: 'Courier New', monospace;
+    }
+
+    /* ===== TEST MODE BUTTONS ===== */
+    .axis-btn-group {
+      display: flex;
+      gap: 12px;
+      margin: 20px 0;
+      flex-wrap: wrap;
+    }
+
+    .axis-btn {
+      padding: 14px 24px;
+      font-size: 0.95rem;
+      cursor: pointer;
+      border: 3px solid transparent;
+      border-radius: 10px;
+      color: white;
+      min-width: 130px;
+      font-weight: 600;
+      transition: all 0.3s ease;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .axis-btn.alpha {
+      background: linear-gradient(135deg, #e74c3c, #c0392b);
+      box-shadow: 0 8px 25px rgba(231, 76, 60, 0.3);
+    }
+
+    .axis-btn.beta {
+      background: linear-gradient(135deg, #3498db, #2980b9);
+      box-shadow: 0 8px 25px rgba(52, 152, 219, 0.3);
+    }
+
+    .axis-btn.gamma {
+      background: linear-gradient(135deg, #f39c12, #d68910);
+      box-shadow: 0 8px 25px rgba(243, 156, 18, 0.3);
+    }
+
+    .axis-btn.all {
+      background: linear-gradient(135deg, #9b59b6, #8e44ad);
+      box-shadow: 0 8px 25px rgba(155, 89, 182, 0.3);
+    }
+
+    .axis-btn:hover {
+      transform: translateY(-3px);
+      border-color: white;
+    }
+
+    .axis-btn.active {
+      border-color: #00ff00;
+      box-shadow: 0 0 20px rgba(0, 255, 0, 0.6);
+    }
+
+    /* ===== LIVE BAR ===== */
+    .bar-container {
+      background: #333;
+      border-radius: 8px;
+      height: 35px;
+      position: relative;
+      overflow: hidden;
+      margin: 10px 0;
+      border: 1px solid #555;
+    }
+
+    .bar-fill {
+      height: 100%;
+      border-radius: 8px;
+      transition: width 0.1s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.85rem;
+      font-weight: bold;
+      color: white;
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+    }
+
+    .bar-center {
+      position: absolute;
+      left: 50%;
+      top: 0;
+      bottom: 0;
+      width: 3px;
+      background: rgba(255, 255, 255, 0.5);
+      z-index: 1;
+    }
+
+    .bar-limit-left, .bar-limit-right {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 3px;
+      z-index: 2;
+      background: repeating-linear-gradient(
+        0deg,
+        #ff4444 0px,
+        #ff4444 4px,
+        transparent 4px,
+        transparent 8px
+      );
+    }
+
+    .active-label {
+      color: #2ecc71;
+      font-weight: bold;
+    }
+
+    .frozen-label {
+      color: #e74c3c;
+      font-weight: bold;
+    }
+
+    /* ===== SAFETY WARNING ===== */
+    .safety-warning {
+      display: none;
+      padding: 10px 15px;
+      margin: 10px 0;
+      background: linear-gradient(135deg, #c0392b, #a93226);
+      border-radius: 8px;
+      font-weight: bold;
+      text-align: center;
+      animation: pulse-warn 0.5s infinite alternate;
+      border: 2px solid #e74c3c;
+    }
+
+    @keyframes pulse-warn {
+      from { opacity: 0.7; }
+      to { opacity: 1; }
+    }
+
+    /* ===== QUALITY SELECTOR ===== */
+    .quality-selector {
+      position: fixed;
+      top: 20px;
+      left: 20px;
+      z-index: 100;
+      display: none;
+      gap: 10px;
+    }
+
+    .quality-btn {
+      padding: 8px 16px;
+      background: rgba(0, 0, 0, 0.6);
+      color: #00d4ff;
+      border: 2px solid #00d4ff;
+      border-radius: 6px;
+      cursor: pointer;
+      font-weight: 600;
+      transition: all 0.3s;
+    }
+
+    .quality-btn:hover,
+    .quality-btn.active {
+      background: #00d4ff;
+      color: black;
+    }
+
+    /* ===== RESPONSIVE ===== */
+    @media (max-width: 768px) {
+      button { min-width: 220px; font-size: 1rem; }
+      #menu h1 { font-size: 2.5rem; }
+      .eye { width: 100%; border: none; height: 50%; border-bottom: 3px solid #00d4ff; }
+      .eye:last-child { border-bottom: none; }
+      .data-card { max-width: 100%; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ===== MENU ===== -->
+  <div id="menu">
+    <h1>VR TELEPRESENCE</h1>
+    <p>Dual Stereoscopic Camera + 3-Axis Robot Control</p>
+    <button onclick="startMode('vr')">🎮 START VR MODE</button>
+    <button class="test" onclick="startMode('test')">⚙️ TEST MOTORS</button>
+    <button class="secondary" onclick="startMode('data')">📊 CHECK SENSORS</button>
+  </div>
+
+  <!-- ===== CALIBRATION OVERLAY ===== -->
+  <div id="calib-overlay">
+    <div id="calib-arrow">⬛</div>
+    <div id="calib-instruction">Look FORWARD</div>
+    <div id="calib-hint">Hold still — this sets your center</div>
+    <div id="calib-bar-wrap">
+      <div id="calib-bar"></div>
+    </div>
+    <div id="calib-step-label">Step 1 / 5</div>
+  </div>
+
+  <!-- ===== VR VIEW ===== -->
+  <div id="vr-container">
+    <div class="quality-selector" id="quality-selector">
+      <button class="quality-btn active" data-res="1920x1080" onclick="switchResolution('1920x1080')">1080p</button>
+      <button class="quality-btn" data-res="1280x720" onclick="switchResolution('1280x720')">720p</button>
+      <button class="quality-btn" data-res="640x480" onclick="switchResolution('640x480')">480p</button>
+    </div>
+    <div class="eye" id="left-eye">
+      <img id="img-left" class="stream-img" alt="Left Camera">
+      <div class="eye-label">LEFT</div>
+      <div class="vr-stats">
+        <div class="vr-stats-item">Ping: <span id="ping-ms">0</span>ms</div>
+        <div class="vr-stats-item">FPS: <span id="fps-display">0</span></div>
+      </div>
+    </div>
+    <div class="eye" id="right-eye">
+      <img id="img-right" class="stream-img" alt="Right Camera">
+      <div class="eye-label">RIGHT</div>
+      <div class="vr-stats">
+        <div class="vr-stats-item">Bandwidth: <span id="bandwidth-display">0</span> Mbps</div>
+        <div class="vr-stats-item">Latency: <span id="latency-display">0</span>ms</div>
+      </div>
+    </div>
+    <button class="back-btn" onclick="location.reload()">✕ EXIT</button>
+  </div>
+
+  <!-- ===== DATA VIEW ===== -->
+  <div id="data-container">
+    <button class="back-btn" onclick="location.reload()">← Back</button>
+    <div class="data-card">
+      <h2>📱 Phone Gyroscope (Raw)</h2>
+      <div class="value-row"><span>Alpha (Compass):</span> <span id="val-alpha">0</span>°</div>
+      <div class="value-row"><span>Beta (Tilt F/B):</span> <span id="val-beta">0</span>°</div>
+      <div class="value-row"><span>Gamma (Tilt L/R):</span> <span id="val-gamma">0</span>°</div>
+    </div>
+    <div class="data-card">
+      <h2>🤖 Motor Targets</h2>
+      <div class="value-row"><span>Motor 1 (Gamma):</span> <span id="val-deg1">0</span>° → <span id="val-m1">512</span></div>
+      <div class="value-row"><span>Motor 2 (Beta):</span> <span id="val-deg2">0</span>° → <span id="val-m2">512</span></div>
+      <div class="value-row"><span>Motor 3 (Alpha):</span> <span id="val-deg3">0</span>° → <span id="val-m3">512</span></div>
+    </div>
+  </div>
+
+  <!-- ===== TEST VIEW ===== -->
+  <div id="test-container">
+    <button class="back-btn" onclick="location.reload()">← Back</button>
+    <div class="data-card">
+      <h2>🧪 Motor Test Mode</h2>
+      <p>Isolate one axis at a time. Frozen motors stay at center (512).</p>
+      <div class="axis-btn-group">
+        <button class="axis-btn alpha" onclick="setTestAxis('alpha')">Alpha Only<br><small>Motor 3</small></button>
+        <button class="axis-btn beta" onclick="setTestAxis('beta')">Beta Only<br><small>Motor 2</small></button>
+        <button class="axis-btn gamma" onclick="setTestAxis('gamma')">Gamma Only<br><small>Motor 1</small></button>
+        <button class="axis-btn all" onclick="setTestAxis('all')">All Axes<br><small>Normal</small></button>
+      </div>
+    </div>
+    <div class="data-card">
+      <h2>🛡️ Safety Limits</h2>
+      <div class="value-row"><span>Safety Margin:</span><span><strong id="margin-display">15</strong>°</span></div>
+      <div class="value-row"><span>Alpha range:</span><span id="range-alpha">-165° to +165°</span></div>
+      <div class="value-row"><span>Beta range:</span><span id="range-beta">-165° to +165°</span></div>
+      <div class="value-row"><span>Gamma range:</span><span id="range-gamma">-165° to +165°</span></div>
+    </div>
+    <div class="data-card">
+      <h2>📊 Raw Gyroscope</h2>
+      <div class="value-row"><span>Alpha:</span><span id="test-raw-alpha">0</span>°</div>
+      <div class="value-row"><span>Beta:</span><span id="test-raw-beta">0</span>°</div>
+      <div class="value-row"><span>Gamma:</span><span id="test-raw-gamma">0</span>°</div>
+    </div>
+    <div class="data-card">
+      <h2>⚙️ Motor Output</h2>
+      <div class="value-row">
+        <span>Motor 1 (Gamma → Tilt L/R):</span>
+        <span id="test-status-gamma" class="active-label">ACTIVE</span>
+      </div>
+      <div class="value-row"><span>Degrees:</span><span id="test-deg-gamma">0</span>° → Position: <span id="test-pos-gamma">512</span></div>
+      <div class="bar-container">
+        <div class="bar-center"></div>
+        <div class="bar-limit-left" id="bar-limit-left-gamma"></div>
+        <div class="bar-limit-right" id="bar-limit-right-gamma"></div>
+        <div id="test-bar-gamma" class="bar-fill" style="width:50%; background:#f39c12;">512</div>
+      </div>
+      <div class="safety-warning" id="warn-gamma">⚠️ GAMMA AT SAFETY LIMIT</div>
+
+      <div class="value-row" style="margin-top:20px;">
+        <span>Motor 2 (Beta → Tilt F/B):</span>
+        <span id="test-status-beta" class="active-label">ACTIVE</span>
+      </div>
+      <div class="value-row"><span>Degrees:</span><span id="test-deg-beta">0</span>° → Position: <span id="test-pos-beta">512</span></div>
+      <div class="bar-container">
+        <div class="bar-center"></div>
+        <div class="bar-limit-left" id="bar-limit-left-beta"></div>
+        <div class="bar-limit-right" id="bar-limit-right-beta"></div>
+        <div id="test-bar-beta" class="bar-fill" style="width:50%; background:#3498db;">512</div>
+      </div>
+      <div class="safety-warning" id="warn-beta">⚠️ BETA AT SAFETY LIMIT</div>
+
+      <div class="value-row" style="margin-top:20px;">
+        <span>Motor 3 (Alpha → Pan):</span>
+        <span id="test-status-alpha" class="active-label">ACTIVE</span>
+      </div>
+      <div class="value-row"><span>Degrees:</span><span id="test-deg-alpha">0</span>° → Position: <span id="test-pos-alpha">512</span></div>
+      <div class="bar-container">
+        <div class="bar-center"></div>
+        <div class="bar-limit-left" id="bar-limit-left-alpha"></div>
+        <div class="bar-limit-right" id="bar-limit-right-alpha"></div>
+        <div id="test-bar-alpha" class="bar-fill" style="width:50%; background:#e74c3c;">512</div>
+      </div>
+      <div class="safety-warning" id="warn-alpha">⚠️ ALPHA AT SAFETY LIMIT</div>
+    </div>
+  </div>
+
+  <script>
+    // ============================================================
+    // CONFIGURATION
+    // ============================================================
+    const PC_IP        = '172.30.150.156';
+    const PORT         = '2600';
+    const THROTTLE_MS  = 50;
+    let lastSentTime   = 0;
+    let currentRes     = '1920x1080';
+    
+    // FPS & Latency Monitoring
+    let frameCount = 0;
+    let lastFpsTime = Date.now();
+    let lastFrameTime = Date.now();
+    let latencyHistory = [];
+    let bandwidthHistory = [];
+
+    const SAFETY_MARGIN_DEG = 15;
+    const LIMITS = {
+      alpha: { min: -180 + SAFETY_MARGIN_DEG, max: 180 - SAFETY_MARGIN_DEG },
+      beta:  { min: -180 + SAFETY_MARGIN_DEG, max: 180 - SAFETY_MARGIN_DEG },
+      gamma: { min: -180 + SAFETY_MARGIN_DEG, max: 180 - SAFETY_MARGIN_DEG },
+    };
+    const stuck = { alpha: null, beta: null, gamma: null };
+    const HYSTERESIS_DEG = 10;
+    const DEG_TO_POS = 1023 / 360;
+
+    function degToMotor(deg) {
+      return Math.min(Math.max(Math.round(512 + deg * DEG_TO_POS), 0), 1023);
+    }
+
+    function safeClamp(axis, rawDeg) {
+      const lim = LIMITS[axis];
+      if (stuck[axis] === 'min') {
+        if (rawDeg > lim.min + HYSTERESIS_DEG) stuck[axis] = null;
+        else return lim.min;
+      } else if (stuck[axis] === 'max') {
+        if (rawDeg < lim.max - HYSTERESIS_DEG) stuck[axis] = null;
+        else return lim.max;
+      }
+      if (rawDeg <= lim.min) { stuck[axis] = 'min'; return lim.min; }
+      if (rawDeg >= lim.max) { stuck[axis] = 'max'; return lim.max; }
+      return rawDeg;
+    }
+
+    let currentMode = 'none';
+    let testAxis    = 'all';
+
+    // ============================================================
+    // CALIBRATION SYSTEM
+    // ============================================================
+    let calibRef     = { alpha: 0, beta: 0, gamma: 0 };
+    let isCalibrated = false;
+    let lastRaw      = { alpha: 0, beta: 0, gamma: 0 };
+
+    const CALIB_STEPS = [
+      { arrow: '⬛', label: 'Look FORWARD',    hint: 'Hold still — sets your center' },
+      { arrow: '⬅️', label: 'Look LEFT',        hint: 'Turn head all the way left'    },
+      { arrow: '➡️', label: 'Look RIGHT',       hint: 'Turn head all the way right'   },
+      { arrow: '⬆️', label: 'Look UP',          hint: 'Tilt head all the way up'      },
+      { arrow: '⬇️', label: 'Look DOWN',        hint: 'Tilt head all the way down'    },
+    ];
+    const CALIB_STEP_MS = 3000;
+
+    let calibData = {
+      centerAlpha: [], centerBeta: [], centerGamma: [],
+      leftAlpha: [], rightAlpha: [],
+      upBeta: [], downBeta: []
+    };
+
+    function startCalibration(onDone) {
+      calibData = {
+        centerAlpha: [], centerBeta: [], centerGamma: [],
+        leftAlpha: [], rightAlpha: [],
+        upBeta: [], downBeta: []
+      };
+
+      const overlay   = document.getElementById('calib-overlay');
+      const arrow     = document.getElementById('calib-arrow');
+      const instr     = document.getElementById('calib-instruction');
+      const hint      = document.getElementById('calib-hint');
+      const bar       = document.getElementById('calib-bar');
+      const stepLabel = document.getElementById('calib-step-label');
+
+      overlay.style.display = 'flex';
+      let stepIndex = 0;
+
+      function runStep() {
+        if (stepIndex >= CALIB_STEPS.length) {
+          calibRef.alpha = avg(calibData.centerAlpha);
+          calibRef.beta  = avg(calibData.centerBeta);
+          calibRef.gamma = avg(calibData.centerGamma);
+          isCalibrated   = true;
+
+          arrow.innerText = '✅';
+          instr.innerText = 'Calibration Complete!';
+          hint.innerText  = 'Starting...';
+          bar.style.width = '100%';
+          bar.style.background = 'linear-gradient(90deg, #2ecc71, #27ae60)';
+
+          setTimeout(() => {
+            overlay.style.display = 'none';
+            bar.style.background = 'linear-gradient(90deg, #00d4ff, #0099ff)';
+            if (onDone) onDone();
+          }, 1000);
+          return;
+        }
+
+        const step      = CALIB_STEPS[stepIndex];
+        const samples   = [];
+        const startTime = performance.now();
+
+        arrow.innerText     = step.arrow;
+        instr.innerText     = step.label;
+        hint.innerText      = step.hint;
+        stepLabel.innerText = `Step ${stepIndex + 1} / ${CALIB_STEPS.length}`;
+        bar.style.width     = '100%';
+
+        function tick() {
+          const elapsed = performance.now() - startTime;
+          const pct     = Math.max(0, 100 - (elapsed / CALIB_STEP_MS) * 100);
+          bar.style.width = pct + '%';
+
+          samples.push({ ...lastRaw });
+
+          if (elapsed >= CALIB_STEP_MS) {
+            const aA = avg(samples.map(s => s.alpha));
+            const aB = avg(samples.map(s => s.beta));
+            const aG = avg(samples.map(s => s.gamma));
+
+            if (stepIndex === 0) {
+              calibData.centerAlpha.push(aA);
+              calibData.centerBeta.push(aB);
+              calibData.centerGamma.push(aG);
+            } else if (stepIndex === 1) {
+              calibData.leftAlpha.push(aA);
+            } else if (stepIndex === 2) {
+              calibData.rightAlpha.push(aA);
+            } else if (stepIndex === 3) {
+              calibData.upBeta.push(aB);
+            } else if (stepIndex === 4) {
+              calibData.downBeta.push(aB);
+            }
+
+            stepIndex++;
+            runStep();
+            return;
+          }
+          requestAnimationFrame(tick);
+        }
+        requestAnimationFrame(tick);
+      }
+
+      runStep();
+    }
+
+    function avg(arr) {
+      if (!arr.length) return 0;
+      return arr.reduce((a, b) => a + b, 0) / arr.length;
+    }
+
+    function wrapDelta(d) {
+      if (d >  180) d -= 360;
+      if (d < -180) d += 360;
+      return d;
+    }
+
+    // ============================================================
+    // RESOLUTION & QUALITY SWITCHING
+    // ============================================================
+    function switchResolution(res) {
+      currentRes = res;
+      const [w, h] = res.split('x').map(Number);
+      
+      document.querySelectorAll('.quality-btn').forEach(btn => {
+        btn.classList.remove('active');
+      });
+      document.querySelector(`[data-res="${res}"]`).classList.add('active');
+
+      // Update image sources with new resolution parameter
+      document.getElementById('img-left').src = `http://${PC_IP}:${PORT}/video_left?res=${w}x${h}`;
+      document.getElementById('img-right').src = `http://${PC_IP}:${PORT}/video_right?res=${w}x${h}`;
+    }
+
+    // ============================================================
+    // MODE STARTUP
+    // ============================================================
+    function startMode(mode) {
+      if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+        DeviceOrientationEvent.requestPermission()
+          .then(permissionState => {
+            if (permissionState === 'granted') launchCalibThenMode(mode);
+            else alert('Permission denied. Gyroscope access is required.');
+          })
+          .catch(console.error);
+      } else {
+        launchCalibThenMode(mode);
+      }
+    }
+
+    function launchCalibThenMode(mode) {
+      window.addEventListener('deviceorientation', handleOrientation, true);
+      startCalibration(() => activateInterface(mode));
+    }
+
+    function activateInterface(mode) {
+      currentMode = mode;
+      document.getElementById('menu').style.display = 'none';
+
+      if (mode === 'vr') {
+        document.getElementById('vr-container').style.display = 'block';
+        document.getElementById('quality-selector').style.display = 'flex';
+        document.documentElement.requestFullscreen().catch(() => {});
+        
+        // Start with 1920x1080
+        switchResolution('1920x1080');
+        
+        // Start monitoring FPS
+        monitorPerformance();
+      } else if (mode === 'data') {
+        document.getElementById('data-container').style.display = 'block';
+      } else if (mode === 'test') {
+        document.getElementById('test-container').style.display = 'block';
+        setTestAxis('all');
+        initSafetyMarkers();
+      }
+    }
+
+    // ============================================================
+    // PERFORMANCE MONITORING
+    // ============================================================
+    function monitorPerformance() {
+      setInterval(() => {
+        const now = Date.now();
+        const elapsed = now - lastFpsTime;
+        if (elapsed >= 1000) {
+          const fps = Math.round((frameCount * 1000) / elapsed);
+          document.getElementById('fps-display').innerText = fps;
+          frameCount = 0;
+          lastFpsTime = now;
+        }
+      }, 100);
+    }
+
+    // Track frame loading
+    document.addEventListener('load', (e) => {
+      if (e.target.classList.contains('stream-img')) {
+        frameCount++;
+        const now = Date.now();
+        const latency = now - lastFrameTime;
+        lastFrameTime = now;
+        
+        latencyHistory.push(latency);
+        if (latencyHistory.length > 30) latencyHistory.shift();
+        
+        const avgLatency = Math.round(latencyHistory.reduce((a, b) => a + b) / latencyHistory.length);
+        document.getElementById('latency-display').innerText = avgLatency;
+        document.getElementById('ping-ms').innerText = avgLatency;
+      }
+    }, true);
+
+    // ============================================================
+    // ORIENTATION HANDLER
+    // ============================================================
+    function getVRHeading(alpha, beta, gamma) {
+      const d2r = Math.PI / 180;
+      const r2d = 180 / Math.PI;
+
+      const a = (alpha || 0) * d2r;
+      const b = (beta || 0) * d2r;
+      const g = (gamma || 0) * d2r;
+
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const cb = Math.cos(b), sb = Math.sin(b);
+      const cg = Math.cos(g), sg = Math.sin(g);
+
+      const m11 = ca*cg - sa*sb*sg;
+      const m13 = ca*sg + sa*sb*cg;
+      const m21 = sa*cg + ca*sb*sg;
+      const m23 = sa*sg - ca*sb*cg;
+      const m31 = -cb*sg;
+      const m33 = cb*cg;
+
+      const fwdX = -m13, fwdY = -m23, fwdZ = -m33;
+      const upX = m11, upY = m21, upZ = m31;
+
+      const tilt = Math.asin(fwdZ) * r2d;
+      const pan = Math.atan2(fwdX, fwdY) * r2d;
+
+      const rLen = Math.hypot(fwdX, fwdY);
+      let roll = 0;
+      
+      if (rLen > 0.001) {
+        const rightX = fwdY / rLen;
+        const rightY = -fwdX / rLen;
+        const camUpX = rightY * fwdZ;
+        const camUpY = -rightX * fwdZ;
+        const camUpZ = rightX * fwdY - rightY * fwdX;
+
+        const uProjRight = upX * rightX + upY * rightY;
+        const uProjCamUp = upX * camUpX + upY * camUpY + upZ * camUpZ;
+        roll = Math.atan2(uProjRight, uProjCamUp) * r2d;
+      }
+
+      return { pan, tilt, roll };
+    }
+
+    function handleOrientation(event) {
+      const vr = getVRHeading(event.alpha, event.beta, event.gamma);
+      lastRaw.alpha = vr.pan;
+      lastRaw.beta  = vr.roll;
+      lastRaw.gamma = vr.tilt;
+
+      if (!isCalibrated) {
+        const now = Date.now();
+        if (now - lastSentTime > THROTTLE_MS) {
+          fetch(`http://${PC_IP}:${PORT}/set_pose?a=512&b=512&c=512`, { mode: 'no-cors' }).catch(() => {});
+          lastSentTime = now;
+        }
+        return;
+      }
+
+      let degPan  = -wrapDelta(vr.pan - calibRef.alpha);
+      let degTilt = -(vr.roll - calibRef.beta);
+      let degRoll = -(vr.tilt - calibRef.gamma);
+
+      degPan  = safeClamp('alpha', degPan);
+      degTilt = safeClamp('beta',  degTilt);
+      degRoll = safeClamp('gamma', degRoll);
+
+      const now = Date.now();
+      if (now - lastSentTime > THROTTLE_MS) {
+        let m1, m2, m3;
+
+        const calcM1 = degToMotor(degRoll);
+        const calcM2 = degToMotor(degTilt);
+        const calcM3 = 1023 - degToMotor(degPan);
+
+        if (currentMode === 'test') {
+          m1 = (testAxis === 'all' || testAxis === 'gamma') ? calcM1 : 512;
+          m2 = (testAxis === 'all' || testAxis === 'beta')  ? calcM2 : 512;
+          m3 = (testAxis === 'all' || testAxis === 'alpha') ? calcM3 : 512;
+        } else {
+          m1 = calcM1;
+          m2 = calcM2;
+          m3 = calcM3;
+        }
+
+        if (currentMode === 'data') {
+          document.getElementById('val-alpha').innerText = lastRaw.alpha.toFixed(1);
+          document.getElementById('val-beta').innerText  = lastRaw.beta.toFixed(1);
+          document.getElementById('val-gamma').innerText = lastRaw.gamma.toFixed(1);
+          document.getElementById('val-deg1').innerText  = degRoll.toFixed(1);
+          document.getElementById('val-deg2').innerText  = degTilt.toFixed(1);
+          document.getElementById('val-deg3').innerText  = degPan.toFixed(1);
+          document.getElementById('val-m1').innerText    = m1;
+          document.getElementById('val-m2').innerText    = m2;
+          document.getElementById('val-m3').innerText    = m3;
+        }
+
+        if (currentMode === 'test') {
+          document.getElementById('test-raw-alpha').innerText = lastRaw.alpha.toFixed(1);
+          document.getElementById('test-raw-beta').innerText  = lastRaw.beta.toFixed(1);
+          document.getElementById('test-raw-gamma').innerText = lastRaw.gamma.toFixed(1);
+
+          document.getElementById('test-deg-gamma').innerText = degRoll.toFixed(1);
+          document.getElementById('test-pos-gamma').innerText = m1;
+          updateBar('gamma', m1, stuck.gamma, testAxis);
+
+          document.getElementById('test-deg-beta').innerText  = degTilt.toFixed(1);
+          document.getElementById('test-pos-beta').innerText  = m2;
+          updateBar('beta',  m2, stuck.beta,  testAxis);
+
+          document.getElementById('test-deg-alpha').innerText = degPan.toFixed(1);
+          document.getElementById('test-pos-alpha').innerText = m3;
+          updateBar('alpha', m3, stuck.alpha, testAxis);
+        }
+
+        fetch(`http://${PC_IP}:${PORT}/set_pose?a=${m1}&b=${m2}&c=${m3}`, { mode: 'no-cors' })
+          .catch(e => console.log('Connection Error'));
+
+        lastSentTime = now;
+      }
+    }
+
+    // ============================================================
+    // TEST MODE HELPERS
+    // ============================================================
+    function setTestAxis(axis) {
+      testAxis = axis;
+      document.querySelectorAll('.axis-btn').forEach(btn => btn.classList.remove('active'));
+      if (axis === 'alpha')      document.querySelector('.axis-btn.alpha').classList.add('active');
+      else if (axis === 'beta')  document.querySelector('.axis-btn.beta').classList.add('active');
+      else if (axis === 'gamma') document.querySelector('.axis-btn.gamma').classList.add('active');
+      else                       document.querySelector('.axis-btn.all').classList.add('active');
+
+      ['alpha', 'beta', 'gamma'].forEach(a => {
+        const el = document.getElementById('test-status-' + a);
+        if (axis === 'all' || axis === a) { el.innerText = 'ACTIVE';       el.className = 'active-label'; }
+        else                              { el.innerText = 'FROZEN (512)'; el.className = 'frozen-label'; }
+      });
+      stuck.alpha = null; stuck.beta = null; stuck.gamma = null;
+    }
+
+    function initSafetyMarkers() {
+      ['alpha', 'beta', 'gamma'].forEach(a => {
+        const lim      = LIMITS[a];
+        const leftPct  = (degToMotor(lim.min) / 1023) * 100;
+        const rightPct = (degToMotor(lim.max) / 1023) * 100;
+        document.getElementById('bar-limit-left-'  + a).style.left = leftPct  + '%';
+        document.getElementById('bar-limit-right-' + a).style.left = rightPct + '%';
+      });
+      document.getElementById('margin-display').innerText = SAFETY_MARGIN_DEG;
+      document.getElementById('range-alpha').innerText = `${LIMITS.alpha.min}° to +${LIMITS.alpha.max}°`;
+      document.getElementById('range-beta').innerText  = `${LIMITS.beta.min}° to +${LIMITS.beta.max}°`;
+      document.getElementById('range-gamma').innerText = `${LIMITS.gamma.min}° to +${LIMITS.gamma.max}°`;
+    }
+
+    function updateBar(axisName, motorVal, isStuck, currentTestAxis) {
+      const pct    = (motorVal / 1023) * 100;
+      const bar    = document.getElementById('test-bar-' + axisName);
+      bar.style.width = pct + '%';
+      bar.innerText   = motorVal;
+      const isActive  = (currentTestAxis === 'all' || currentTestAxis === axisName);
+      const isAtLimit = (isStuck !== null);
+      const colors    = { alpha: '#e74c3c', beta: '#3498db', gamma: '#f39c12' };
+      bar.style.background = !isActive ? '#666' : isAtLimit ? '#c0392b' : colors[axisName];
+      const warn = document.getElementById('warn-' + axisName);
+      if (warn) warn.style.display = (isAtLimit && isActive) ? 'block' : 'none';
+    }
+  </script>
+</body>
+</html>

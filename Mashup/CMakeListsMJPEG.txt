@@ -1,0 +1,29 @@
+cmake_minimum_required(VERSION 3.15)
+project(VRTeleopresence)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# ===== ONLY OpenCV =====
+find_package(OpenCV REQUIRED COMPONENTS core videoio)
+message(STATUS "✓ OpenCV found: ${OpenCV_VERSION}")
+
+# ===== BUILD =====
+add_executable(vr_server main_mjpeg.cpp)
+
+# ===== LINK =====
+target_include_directories(vr_server PRIVATE ${OpenCV_INCLUDE_DIRS})
+target_link_libraries(vr_server ${OpenCV_LIBS})
+
+# Platform-specific
+if(UNIX AND NOT APPLE)
+    target_link_libraries(vr_server pthread)
+endif()
+
+message(STATUS "✓ Build configured successfully")
+message(STATUS "")
+message(STATUS "To build:")
+message(STATUS "  mkdir build && cd build")
+message(STATUS "  cmake ..")
+message(STATUS "  make")
+message(STATUS "")

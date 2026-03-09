@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>H.264 VR Stream</title>
+</head>
+<body>
+    <!-- Using video tag for native H.264 playback -->
+    <video id="leftVideo" width="960" height="1080" autoplay>
+        <source src="http://172.30.150.156:2600/video_left" type="video/h264">
+    </video>
+    
+    <video id="rightVideo" width="960" height="1080" autoplay>
+        <source src="http://172.30.150.156:2600/video_right" type="video/h264">
+    </video>
+
+    <!-- Alternative: Using MediaSource Extension for more control -->
+    <script>
+        const video = document.getElementById('leftVideo');
+        const mediaSource = new MediaSource();
+        video.src = URL.createObjectURL(mediaSource);
+
+        mediaSource.addEventListener('sourceopen', () => {
+            const sourceBuffer = mediaSource.addSourceBuffer('video/mp4; codecs="avc1.42401f"');
+            
+            fetch('http://172.30.150.156:2600/video_left')
+                .then(response => response.arrayBuffer())
+                .then(buffer => sourceBuffer.appendBuffer(buffer));
+        });
+    </script>
+</body>
+</html>
