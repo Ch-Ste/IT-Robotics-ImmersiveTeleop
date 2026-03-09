@@ -1,4 +1,4 @@
-// --- VR TELEPRESENCE SERVER (ROBUST fMP4 H.264) ---
+// --- VR TELEPRESENCE SERVER (CLEAN MJPEG) ---
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
@@ -8,154 +8,146 @@
 #include <iostream>
 #include <thread>
 #include <mutex>
-#include <cstring>
-
-extern "C" {
-#include <libavcodec/avcodec.h>
-#include <libavformat/avformat.h>
-#include <libavutil/opt.h>
-#include <libswscale/swscale.h>
-#include <libavutil/imgutils.h>
-}
+#include <atomic>
+#include <vector>
+#include <chrono>
 
 #define PORT 2600
-#define WIDTH 1280
-#define HEIGHT 720
+#define CAM_ID_LEFT 0
+#define CAM_ID_RIGHT 1
+
+struct ResolutionConfig {
+    int width;
+    int height;
+    int jpeg_quality;
+    const char* name;
+};
+
+const ResolutionConfig RESOLUTIONS[] = {
+    {640, 360, 85, "360P (Ultra-Low Latency)"},
+    {854, 480, 80, "480P (Low Latency)"},
+    {1280, 720, 75, "720P (Balanced)"},
+    {1920, 1080, 70, "1080P (High Quality)"}
+};
 
 cv::Mat frame_left, frame_right;
 std::mutex mtx_frames;
+std::atomic<int> active_streams{0};
 
-// Fixed signature for modern FFmpeg: added 'const'
-static int write_packet_cb(void* opaque, const uint8_t* buf, int buf_size) {
-    int sock = *(int*)opaque;
-    return (int)send(sock, (const char*)buf, buf_size, 0);
-}
-
-void stream_video(int client_sock, std::string side) {
-    std::cout << "✓ New Client: " << side << " eye" << std::endl;
-
-    // Send HTTP Header with CORS so Android browser doesn't block it
+// Stream MJPEG to a specific client
+void stream_mjpeg(int client_socket, std::string side, int res_idx) {
+    active_streams++;
+    ResolutionConfig cfg = RESOLUTIONS[res_idx];
+    
+    // HTTP MJPEG Header 
     std::string header = "HTTP/1.1 200 OK\r\n"
-                        "Content-Type: video/mp4\r\n"
-                        "Access-Control-Allow-Origin: *\r\n"
-                        "Connection: close\r\n\r\n";
-    send(client_sock, header.c_str(), (int)header.length(), 0);
-
-    AVFormatContext* fmt_ctx = nullptr;
-    avformat_alloc_output_context2(&fmt_ctx, nullptr, "mp4", nullptr);
-
-    size_t avio_ctx_buff_size = 4096;
-    uint8_t* avio_ctx_buffer = (uint8_t*)av_malloc(avio_ctx_buff_size);
-    AVIOContext* avio_ctx = avio_alloc_context(avio_ctx_buffer, avio_ctx_buff_size, 1, &client_sock, nullptr, write_packet_cb, nullptr);
-    fmt_ctx->pb = avio_ctx;
-
-    const AVCodec* codec = avcodec_find_encoder(AV_CODEC_ID_H264);
-    AVStream* stream = avformat_new_stream(fmt_ctx, codec);
-    AVCodecContext* c = avcodec_alloc_context3(codec);
+                         "Content-Type: multipart/x-mixed-replace; boundary=frame\r\n"
+                         "Cache-Control: no-cache\r\n"
+                         "Connection: close\r\n\r\n";
     
-    c->width = WIDTH; 
-    c->height = HEIGHT;
-    c->time_base = {1, 30}; 
-    c->framerate = {30, 1};
-    c->pix_fmt = AV_PIX_FMT_YUV420P;
-    c->bit_rate = 1500000;
-    c->gop_size = 10; 
+    if (send(client_socket, header.c_str(), header.length(), 0) < 0) {
+        close(client_socket);
+        active_streams--;
+        return;
+    }
 
-    av_opt_set(c->priv_data, "preset", "ultrafast", 0);
-    av_opt_set(c->priv_data, "tune", "zerolatency", 0);
-    // Baseline is mandatory for most Android hardware decoders
-    av_opt_set(c->priv_data, "profile", "baseline", 0); 
+    std::vector<int> params = {cv::IMWRITE_JPEG_QUALITY, cfg.jpeg_quality};
+    std::cout << "[+] Started " << side << " stream at " << cfg.name << std::endl;
 
-    avcodec_open2(c, codec, nullptr);
-    avcodec_parameters_from_context(stream->codecpar, c);
-
-    // Fragmented MP4 Flags
-    AVDictionary* opts = nullptr;
-    av_dict_set(&opts, "movflags", "empty_moov+omit_tfhd_offset+frag_keyframe+default_base_moof", 0);
-    
-    if (avformat_write_header(fmt_ctx, &opts) < 0) return;
-
-    SwsContext* sws = sws_getContext(WIDTH, HEIGHT, AV_PIX_FMT_BGR24, WIDTH, HEIGHT, AV_PIX_FMT_YUV420P, SWS_BILINEAR, nullptr, nullptr, nullptr);
-    AVFrame* frame = av_frame_alloc();
-    frame->format = c->pix_fmt; 
-    frame->width = WIDTH; 
-    frame->height = HEIGHT;
-    av_frame_get_buffer(frame, 0);
-
-    int pts = 0;
     while (true) {
-        cv::Mat img;
+        cv::Mat display_frame;
         {
             std::lock_guard<std::mutex> lock(mtx_frames);
-            img = (side == "left" && !frame_left.empty()) ? frame_left.clone() : (!frame_right.empty() ? frame_right.clone() : cv::Mat());
+            cv::Mat source = (side == "left") ? frame_left : frame_right;
+            if (!source.empty()) source.copyTo(display_frame);
         }
 
-        if (!img.empty()) {
-            if(img.cols != WIDTH || img.rows != HEIGHT) cv::resize(img, img, cv::Size(WIDTH, HEIGHT));
-            const uint8_t* src_data[] = {img.data};
-            int src_linesize[] = {(int)img.step[0]};
-            sws_scale(sws, src_data, src_linesize, 0, HEIGHT, frame->data, frame->linesize);
-            frame->pts = pts++;
-
-            if (avcodec_send_frame(c, frame) >= 0) {
-                AVPacket* pkt = av_packet_alloc();
-                while (avcodec_receive_packet(c, pkt) >= 0) {
-                    av_interleaved_write_frame(fmt_ctx, pkt);
-                    av_packet_unref(pkt);
-                }
-                av_packet_free(&pkt);
+        if (!display_frame.empty()) {
+            // Resize to requested resolution 
+            if (display_frame.cols != cfg.width) {
+                cv::resize(display_frame, display_frame, cv::Size(cfg.width, cfg.height));
             }
+
+            std::vector<uchar> buf;
+            cv::imencode(".jpg", display_frame, buf, params);
+
+            // Part header 
+            std::string part = "--frame\r\n"
+                               "Content-Type: image/jpeg\r\n"
+                               "Content-Length: " + std::to_string(buf.size()) + "\r\n\r\n";
+            
+            // Send and Check for Disconnect (Cleanup implementation)
+            if (send(client_socket, part.c_str(), part.length(), 0) < 0) break;
+            if (send(client_socket, (char*)buf.data(), buf.size(), 0) < 0) break;
+            if (send(client_socket, "\r\n", 2, 0) < 0) break;
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        
+        // Sync to ~60 FPS to save CPU 
+        std::this_thread::sleep_for(std::chrono::milliseconds(16));
+    }
+
+    close(client_socket);
+    active_streams--;
+    std::cout << "[-] Client disconnected from " << side << " eye." << std::endl;
+}
+
+void capture_thread(int cam_id, bool is_left) {
+    cv::VideoCapture cap(cam_id);
+    if (!cap.isOpened()) return;
+
+    // Lowest latency settings 
+    cap.set(cv::CAP_PROP_BUFFERSIZE, 1); 
+    cap.set(cv::CAP_PROP_FPS, 60);
+
+    while (true) {
+        cv::Mat tmp;
+        if (cap.read(tmp)) {
+            std::lock_guard<std::mutex> lock(mtx_frames);
+            if (is_left) frame_left = tmp; 
+            else frame_right = tmp;
+        }
     }
 }
 
-void capture_loop(int id, bool is_left) {
-    cv::VideoCapture cap(id);
-    cv::Mat tmp;
-    while(true) {
-        if(cap.read(tmp)) {
-            std::lock_guard<std::mutex> l(mtx_frames);
-            if(is_left) frame_left = tmp.clone(); else frame_right = tmp.clone();
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+void handle_request(int client_socket) {
+    char buffer[1024] = {0};
+    recv(client_socket, buffer, 1024, 0);
+    std::string req(buffer);
+
+    int res = 1; // Default 480p
+    if (req.find("res=360") != std::string::npos) res = 0;
+    else if (req.find("res=720") != std::string::npos) res = 2;
+    else if (req.find("res=1080") != std::string::npos) res = 3;
+
+    if (req.find("/video_left") != std::string::npos) {
+        stream_mjpeg(client_socket, "left", res);
+    } else if (req.find("/video_right") != std::string::npos) {
+        stream_mjpeg(client_socket, "right", res);
+    } else {
+        close(client_socket);
     }
 }
 
 int main() {
-    signal(SIGPIPE, SIG_IGN);
-    std::thread(capture_loop, 0, true).detach();
-    std::thread(capture_loop, 1, false).detach();
+    signal(SIGPIPE, SIG_IGN); // Prevent crash on sudden disconnects 
 
-    int server = socket(AF_INET, SOCK_STREAM, 0);
+    std::thread(capture_thread, CAM_ID_LEFT, true).detach();
+    std::thread(capture_thread, CAM_ID_RIGHT, false).detach();
+
+    int server_fd = socket(AF_INET, SOCK_STREAM, 0);
     int opt = 1;
-    setsockopt(server, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+    setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
 
-    // Fix: Explicitly initialize structure to avoid narrowing error [macOS/NDK]
-    struct sockaddr_in addr;
-    memset(&addr, 0, sizeof(addr));
-    addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = INADDR_ANY;
-    addr.sin_port = htons(PORT);
+    sockaddr_in addr = {AF_INET, htons(PORT), INADDR_ANY};
+    bind(server_fd, (struct sockaddr*)&addr, sizeof(addr));
+    listen(server_fd, 5);
 
-    if (bind(server, (struct sockaddr*)&addr, sizeof(addr)) < 0) {
-        std::cerr << "✗ Bind failed on port " << PORT << std::endl;
-        return -1;
-    }
-    
-    listen(server, 5);
-    std::cout << "✓ fMP4 Server active: 172.30.152.62:" << PORT << std::endl;
+    std::cout << "Server Live at http://172.30.152.62:2600" << std::endl;
 
     while (true) {
-        int client = accept(server, nullptr, nullptr);
-        char buf[1024]; 
-        ssize_t n = recv(client, buf, 1024, 0);
-        if (n > 0) {
-            std::string r(buf);
-            if (r.find("/video_left") != std::string::npos) std::thread(stream_video, client, "left").detach();
-            else if (r.find("/video_right") != std::string::npos) std::thread(stream_video, client, "right").detach();
-            else close(client);
-        } else close(client);
+        int client = accept(server_fd, NULL, NULL);
+        if (client >= 0) std::thread(handle_request, client).detach();
     }
+
     return 0;
 }

@@ -1,80 +1,120 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-    <title>VR fMP4 Link</title>
+    <title>VR MJPEG Monitor</title>
     <style>
-        body { background: #000; margin: 0; display: flex; height: 100vh; overflow: hidden; font-family: sans-serif; }
-        video { width: 50%; height: 100%; object-fit: cover; border: 1px solid #111; }
+        :root { --accent: #00ff00; --bg: #000; }
+        body { background: var(--bg); margin: 0; display: flex; height: 100vh; overflow: hidden; font-family: monospace; }
+        
+        .viewport { position: relative; width: 50%; height: 100%; overflow: hidden; background: #050505; }
+        .stream { width: 100%; height: 100%; object-fit: cover; }
+
+        /* Performance Monitor HUD */
+        #stats-hub {
+            position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+            display: flex; gap: 20px; background: rgba(0,0,0,0.7);
+            padding: 10px 20px; border-radius: 5px; border: 1px solid var(--accent);
+            color: var(--accent); z-index: 2000; pointer-events: none; font-size: 14px;
+        }
+        .stat-item { display: flex; flex-direction: column; align-items: center; }
+        .stat-val { font-size: 18px; font-weight: bold; }
+
         #overlay { 
-            position: absolute; top: 0; left: 0; width: 100%; height: 100%; 
-            background: rgba(0,0,0,0.9); display: flex; align-items: center; 
-            justify-content: center; z-index: 100; flex-direction: column;
+            position: absolute; inset: 0; background: rgba(0,0,0,0.95); 
+            display: flex; flex-direction: column; align-items: center; 
+            justify-content: center; z-index: 3000; color: var(--accent);
         }
-        button { 
-            padding: 25px 50px; font-size: 24px; background: #0f0; 
-            border: none; border-radius: 50px; cursor: pointer; font-weight: bold; 
-            box-shadow: 0 0 30px #0f0; color: #000; text-transform: uppercase;
-        }
-        .info { color: #666; margin-top: 15px; font-family: monospace; font-size: 14px; }
+        .panel { background: #0a0a0a; padding: 30px; border: 1px solid var(--accent); text-align: center; }
+        button { padding: 15px; margin: 10px; cursor: pointer; background: var(--accent); font-weight: bold; border: none; }
     </style>
 </head>
 <body>
-    <div id="overlay">
-        <button onclick="start()">CONNECT TO VR PC</button>
-        <div class="info">Target: 172.30.152.62:2600</div>
+
+    <div id="stats-hub" style="display: none;">
+        <div class="stat-item"><span>FPS</span><span id="fps-val" class="stat-val">0</span></div>
+        <div class="stat-item"><span>BANDWIDTH</span><span id="bps-val" class="stat-val">0.0 Mbps</span></div>
+        <div class="stat-item"><span>LATENCY</span><span id="lat-val" class="stat-val">-- ms</span></div>
     </div>
-    
-    <video id="left" autoplay playsinline muted></video>
-    <video id="right" autoplay playsinline muted></video>
+
+    <div id="overlay">
+        <div class="panel">
+            <h2>VR TELEPRESENCE</h2>
+            <select id="resSelect" style="padding:10px; margin-bottom:10px;">
+                <option value="480">480P (Balanced)</option>
+                <option value="720">720P (High Def)</option>
+                <option value="360">360P (Low Latency)</option>
+            </select><br>
+            <button onclick="startStream()">START STREAM</button>
+        </div>
+    </div>
+
+    <div class="viewport"><img id="left" class="stream"></div>
+    <div class="viewport"><img id="right" class="stream"></div>
 
     <script>
-        const PC_IP = "172.30.152.62"; 
+        const IP = "172.30.152.62";
         const PORT = "2600";
+        
+        let frameCount = 0;
+        let totalBytes = 0;
+        let lastTime = performance.now();
 
-        async function initStream(side) {
-            const video = document.getElementById(side);
-            const ms = new MediaSource();
-            video.src = URL.createObjectURL(ms);
+        async function startStream() {
+            const res = document.getElementById('resSelect').value;
+            document.getElementById('overlay').style.display = 'none';
+            document.getElementById('stats-hub').style.display = 'flex';
+            
+            const timestamp = Date.now();
+            const leftImg = document.getElementById('left');
+            const rightImg = document.getElementById('right');
 
-            ms.addEventListener('sourceopen', async () => {
-                // Mime type for H.264 Baseline (Most compatible)
-                const sb = ms.addSourceBuffer('video/mp4; codecs="avc1.42E01E"');
-                
-                try {
-                    const response = await fetch(`http://${PC_IP}:${PORT}/video_${side}`);
-                    const reader = response.body.getReader();
+            leftImg.src = `http://${IP}:${PORT}/video_left?res=${res}&t=${timestamp}`;
+            rightImg.src = `http://${IP}:${PORT}/video_right?res=${res}&t=${timestamp}`;
 
-                    while (true) {
-                        const { done, value } = await reader.read();
-                        if (done) break;
-
-                        // CRITICAL: Wait for hardware buffer to be ready
-                        if (sb.updating) {
-                            await new Promise(r => sb.onupdateend = r);
-                        }
-                        
-                        sb.appendBuffer(value);
-
-                        // Latency Management: Jump to end if buffer grows
-                        if (video.buffered.length > 0) {
-                            const end = video.buffered.end(video.buffered.length - 1);
-                            if (end - video.currentTime > 0.4) {
-                                video.currentTime = end - 0.1;
-                            }
-                        }
-                    }
-                } catch (e) {
-                    console.error("Stream failed:", e);
-                }
-            });
+            // Initialize monitoring via a Fetch loop for the left eye to calculate data
+            monitorStream(`http://${IP}:${PORT}/video_left?res=${res}&t=${timestamp}`);
         }
 
-        function start() {
-            document.getElementById('overlay').style.display = 'none';
-            initStream('left');
-            initStream('right');
+        async function monitorStream(url) {
+            try {
+                const response = await fetch(url);
+                const reader = response.body.getReader();
+                let lastFrameTime = performance.now();
+
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+
+                    const now = performance.now();
+                    
+                    // Stats Calculation
+                    frameCount++;
+                    totalBytes += value.length;
+
+                    // Update UI every 1 second
+                    if (now - lastTime > 1000) {
+                        const elapsedSec = (now - lastTime) / 1000;
+                        const fps = Math.round(frameCount / elapsedSec);
+                        const mbps = ((totalBytes * 8) / (1024 * 1024) / elapsedSec).toFixed(1);
+                        
+                        document.getElementById('fps-val').innerText = fps;
+                        document.getElementById('bps-val').innerText = mbps + " Mbps";
+                        
+                        // "Apparent" Latency (time between data chunks)
+                        const latency = Math.round(now - lastFrameTime);
+                        document.getElementById('lat-val').innerText = latency + " ms";
+
+                        frameCount = 0;
+                        totalBytes = 0;
+                        lastTime = now;
+                    }
+                    lastFrameTime = now;
+                }
+            } catch (e) {
+                console.error("Monitor failed:", e);
+            }
         }
     </script>
 </body>
