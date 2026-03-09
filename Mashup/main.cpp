@@ -18,8 +18,8 @@
 
 // --- CONFIGURATION ---
 #define PORT 2600
-#define CAM_ID_LEFT 0
-#define CAM_ID_RIGHT 1
+#define CAM_ID_LEFT 1
+#define CAM_ID_RIGHT 0
 
 // Motor IDs (Must match what you set in Wizard!)
 #define ID_ALPHA 1  // Pan (Left/Right)
