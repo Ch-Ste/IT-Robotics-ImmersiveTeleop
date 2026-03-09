@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>VR Telepresence</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        html, body { width: 100%; height: 100%; }
+        
+        body {
+            font-family: Arial, sans-serif;
+            background: #000;
+            color: #fff;
+        }
+
+        #menu {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: #111;
+            gap: 20px;
+        }
+
+        h1 {
+            font-size: 2.5rem;
+            margin-bottom: 20px;
+            color: #00d4ff;
+        }
+
+        p { color: #888; margin-bottom: 30px; }
+
+        .section {
+            text-align: center;
+            margin: 20px 0;
+        }
+
+        .label {
+            color: #0099ff;
+            font-size: 0.9rem;
+            margin-bottom: 10px;
+            font-weight: bold;
+        }
+
+        button {
+            padding: 15px 30px;
+            margin: 10px;
+            font-size: 1rem;
+            background: #0099ff;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            min-width: 200px;
+            font-weight: bold;
+        }
+
+        button:active { transform: scale(0.95); }
+
+        #vr {
+            display: none;
+            width: 100%;
+            height: 100%;
+            position: relative;
+        }
+
+        .eye {
+            width: 50%;
+            height: 100%;
+            float: left;
+            border-right: 2px solid #00d4ff;
+            overflow: hidden;
+            background: #000;
+        }
+
+        .eye:last-child { border-right: none; }
+
+        video, img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+
+        .label-eye {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            background: rgba(0,212,255,0.8);
+            color: black;
+            padding: 5px 10px;
+            border-radius: 5px;
+            font-weight: bold;
+            z-index: 5;
+            font-size: 0.8rem;
+        }
+
+        .label-right { left: auto; right: 10px; }
+
+        .exit-btn {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: #f00;
+            padding: 10px 15px;
+            z-index: 100;
+            min-width: auto;
+            width: auto;
+        }
+
+        @media (max-width: 600px) {
+            .eye { width: 100%; border: none; height: 50%; border-bottom: 2px solid #00d4ff; }
+            .eye:last-child { border-bottom: none; border-right: none; }
+            h1 { font-size: 1.5rem; }
+            button { min-width: 100%; font-size: 0.9rem; padding: 12px 20px; }
+            .exit-btn { right: 5px; top: 5px; padding: 8px 12px; font-size: 0.8rem; }
+        }
+    </style>
+</head>
+<body>
+
+<div id="menu">
+    <h1>🎥 VR STREAM</h1>
+    <p>172.30.152.62:2600</p>
+    
+    <div class="section">
+        <div class="label">MJPEG</div>
+        <button onclick="start('mjpeg')">▶ MJPEG</button>
+    </div>
+
+    <div class="section">
+        <div class="label">H.264</div>
+        <button onclick="start('h264')">▶ H.264</button>
+    </div>
+
+    <div class="section">
+        <div class="label">H.265 HEVC</div>
+        <button onclick="start('h265')">▶ H.265</button>
+    </div>
+</div>
+
+<div id="vr">
+    <div class="eye">
+        <img id="img-l" style="display:none;">
+        <video id="vid-l" style="display:none;" autoplay playsinline muted></video>
+        <div class="label-eye" id="info-l">LEFT</div>
+    </div>
+    <div class="eye">
+        <img id="img-r" style="display:none;">
+        <video id="vid-r" style="display:none;" autoplay playsinline muted></video>
+        <div class="label-eye label-right" id="info-r">RIGHT</div>
+    </div>
+    <button class="exit-btn" onclick="location.reload()">✕</button>
+</div>
+
+<script>
+    const IP = '172.30.152.62';
+    const PORT = '2600';
+
+    function start(codec) {
+        console.log('Starting ' + codec);
+        document.getElementById('menu').style.display = 'none';
+        document.getElementById('vr').style.display = 'block';
+
+        // Update labels
+        document.getElementById('info-l').innerText = codec.toUpperCase();
+        document.getElementById('info-r').innerText = codec.toUpperCase();
+
+        if (codec === 'mjpeg') {
+            document.getElementById('img-l').style.display = 'block';
+            document.getElementById('img-r').style.display = 'block';
+            document.getElementById('img-l').src = `http://${IP}:${PORT}/video_left`;
+            document.getElementById('img-r').src = `http://${IP}:${PORT}/video_right`;
+        } else {
+            document.getElementById('vid-l').style.display = 'block';
+            document.getElementById('vid-r').style.display = 'block';
+            document.getElementById('vid-l').src = `http://${IP}:${PORT}/video_left`;
+            document.getElementById('vid-r').src = `http://${IP}:${PORT}/video_right`;
+        }
+    }
+</script>
+
+</body>
+</html>
