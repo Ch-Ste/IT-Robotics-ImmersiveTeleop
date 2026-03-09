@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+    <title>VR Telepresence</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        html, body { width: 100vw; height: 100vh; overflow: hidden; }
+        
+        body { background: #000; color: #fff; font-family: Arial, sans-serif; }
+
+        #menu {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            gap: 40px;
+            background: linear-gradient(135deg, #000 0%, #111 100%);
+        }
+
+        h1 { 
+            font-size: 2.5rem; 
+            color: #00ff00;
+            text-shadow: 0 0 10px #00ff00;
+            margin-bottom: 10px;
+        }
+
+        .server-info {
+            color: #888;
+            font-size: 0.9rem;
+            margin-bottom: 30px;
+        }
+
+        .button-group {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            align-items: center;
+        }
+
+        button {
+            padding: 15px 40px;
+            font-size: 1.2rem;
+            background: linear-gradient(135deg, #00ff00, #00cc00);
+            color: #000;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: bold;
+            min-width: 250px;
+            transition: all 0.2s;
+            box-shadow: 0 0 20px rgba(0, 255, 0, 0.3);
+        }
+
+        button:hover {
+            transform: scale(1.05);
+            box-shadow: 0 0 30px rgba(0, 255, 0, 0.6);
+        }
+
+        button:active { 
+            transform: scale(0.95);
+        }
+
+        #vr-view {
+            display: none;
+            width: 100vw;
+            height: 100vh;
+            position: relative;
+            background: #000;
+        }
+
+        .eye-container {
+            width: 50%;
+            height: 100%;
+            float: left;
+            border-right: 3px solid #00ff00;
+            overflow: hidden;
+            position: relative;
+            background: #000;
+        }
+
+        .eye-container:last-child {
+            border-right: none;
+        }
+
+        img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+
+        .eye-label {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            background: rgba(0, 255, 0, 0.9);
+            color: #000;
+            padding: 8px 15px;
+            border-radius: 6px;
+            font-size: 0.9rem;
+            font-weight: bold;
+            z-index: 10;
+            box-shadow: 0 0 10px rgba(0, 255, 0, 0.5);
+        }
+
+        .eye-label.right {
+            left: auto;
+            right: 15px;
+        }
+
+        .exit-button {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #ff0000;
+            color: white;
+            padding: 12px 30px;
+            border: none;
+            border-radius: 25px;
+            font-weight: bold;
+            cursor: pointer;
+            z-index: 100;
+            font-size: 1rem;
+            min-width: auto;
+            width: auto;
+            transition: all 0.2s;
+            box-shadow: 0 0 20px rgba(255, 0, 0, 0.3);
+        }
+
+        .exit-button:hover {
+            transform: translateX(-50%) scale(1.05);
+            box-shadow: 0 0 30px rgba(255, 0, 0, 0.6);
+        }
+
+        @media (max-width: 800px) {
+            .eye-container { 
+                width: 100%; 
+                height: 50%; 
+                border-right: none;
+                border-bottom: 3px solid #00ff00;
+            }
+            
+            .eye-container:last-child { 
+                border-bottom: none; 
+            }
+
+            h1 { font-size: 1.8rem; }
+            
+            button { 
+                padding: 12px 30px; 
+                font-size: 1rem;
+                min-width: 200px;
+            }
+
+            #menu { gap: 20px; }
+        }
+    </style>
+</head>
+<body>
+
+<div id="menu">
+    <div style="text-align: center;">
+        <h1>📹 VR TELEPRESENCE</h1>
+        <div class="server-info">Server: 172.30.152.62:2600</div>
+    </div>
+
+    <div class="button-group">
+        <button onclick="startStream()">▶ START STREAM</button>
+    </div>
+</div>
+
+<div id="vr-view">
+    <div class="eye-container">
+        <img id="left-camera" alt="Left Camera" style="width: 100%; height: 100%;">
+        <div class="eye-label">LEFT</div>
+    </div>
+    <div class="eye-container">
+        <img id="right-camera" alt="Right Camera" style="width: 100%; height: 100%;">
+        <div class="eye-label right">RIGHT</div>
+    </div>
+    <button class="exit-button" onclick="exitStream()">✕ EXIT</button>
+</div>
+
+<script>
+    const SERVER_IP = '172.30.152.62';
+    const SERVER_PORT = '2600';
+
+    function startStream() {
+        console.log('Starting MJPEG stream...');
+        
+        // Hide menu
+        document.getElementById('menu').style.display = 'none';
+        
+        // Show VR view
+        document.getElementById('vr-view').style.display = 'block';
+        
+        // Request fullscreen
+        document.documentElement.requestFullscreen?.().catch(() => {});
+        
+        // Set image sources to stream URLs
+        const leftImg = document.getElementById('left-camera');
+        const rightImg = document.getElementById('right-camera');
+        
+        leftImg.src = `http://${SERVER_IP}:${SERVER_PORT}/video_left`;
+        rightImg.src = `http://${SERVER_IP}:${SERVER_PORT}/video_right`;
+        
+        console.log('✓ Streams started');
+    }
+
+    function exitStream() {
+        console.log('Exiting stream...');
+        
+        // Exit fullscreen
+        document.exitFullscreen?.().catch(() => {});
+        
+        // Reload page
+        location.reload();
+    }
+
+    // Prevent scrolling/zooming
+    document.addEventListener('touchmove', (e) => {
+        if (e.scale !== 1) e.preventDefault();
+    }, { passive: false });
+</script>
+
+</body>
+</html>

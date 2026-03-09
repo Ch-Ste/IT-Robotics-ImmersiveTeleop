@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+    <title>VR Telepresence</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        html, body { width: 100vw; height: 100vh; overflow: hidden; font-family: Arial, sans-serif; }
+        
+        body { background: #000; color: #fff; }
+
+        #menu {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            gap: 30px;
+            background: linear-gradient(135deg, #000 0%, #111 100%);
+        }
+
+        h1 { 
+            font-size: 2.5rem; 
+            color: #00ff00;
+            text-shadow: 0 0 10px #00ff00;
+        }
+
+        .server-info { color: #888; font-size: 0.9rem; }
+
+        .control-panel {
+            background: rgba(0,255,0,0.1);
+            border: 2px solid #00ff00;
+            border-radius: 10px;
+            padding: 20px;
+            min-width: 300px;
+        }
+
+        .control-panel h2 {
+            color: #00ff00;
+            margin-bottom: 15px;
+            font-size: 1.1rem;
+        }
+
+        .button-group {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+
+        .resolution-buttons {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+
+        button {
+            padding: 12px 20px;
+            font-size: 1rem;
+            background: linear-gradient(135deg, #00ff00, #00cc00);
+            color: #000;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: all 0.2s;
+            box-shadow: 0 0 15px rgba(0, 255, 0, 0.3);
+        }
+
+        button:hover {
+            transform: scale(1.05);
+            box-shadow: 0 0 25px rgba(0, 255, 0, 0.6);
+        }
+
+        button:active { transform: scale(0.95); }
+
+        button.secondary {
+            background: linear-gradient(135deg, #0099ff, #0066ff);
+            box-shadow: 0 0 15px rgba(0, 153, 255, 0.3);
+        }
+
+        button.secondary:hover {
+            box-shadow: 0 0 25px rgba(0, 153, 255, 0.6);
+        }
+
+        .info-box {
+            background: rgba(0,255,0,0.05);
+            border-left: 3px solid #00ff00;
+            padding: 10px;
+            margin-top: 15px;
+            font-size: 0.85rem;
+            color: #aaa;
+            border-radius: 4px;
+        }
+
+        #vr-view {
+            display: none;
+            width: 100vw;
+            height: 100vh;
+            position: relative;
+            background: #000;
+        }
+
+        .eye-container {
+            width: 50%;
+            height: 100%;
+            float: left;
+            border-right: 3px solid #00ff00;
+            overflow: hidden;
+            position: relative;
+        }
+
+        .eye-container:last-child { border-right: none; }
+
+        img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+
+        .eye-label {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            background: rgba(0, 255, 0, 0.9);
+            color: #000;
+            padding: 8px 15px;
+            border-radius: 6px;
+            font-weight: bold;
+            z-index: 10;
+        }
+
+        .eye-label.right { left: auto; right: 15px; }
+
+        .latency-display {
+            position: absolute;
+            bottom: 15px;
+            left: 15px;
+            background: rgba(0, 0, 0, 0.7);
+            color: #00ff00;
+            padding: 8px 12px;
+            border-radius: 6px;
+            font-size: 0.85rem;
+            z-index: 10;
+            font-family: monospace;
+        }
+
+        .latency-display.right {
+            left: auto;
+            right: 15px;
+        }
+
+        .exit-button {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #ff0000;
+            color: white;
+            padding: 12px 30px;
+            border: none;
+            border-radius: 25px;
+            font-weight: bold;
+            cursor: pointer;
+            z-index: 100;
+            box-shadow: 0 0 20px rgba(255, 0, 0, 0.3);
+            transition: all 0.2s;
+        }
+
+        .exit-button:hover {
+            transform: translateX(-50%) scale(1.05);
+            box-shadow: 0 0 30px rgba(255, 0, 0, 0.6);
+        }
+
+        @media (max-width: 800px) {
+            .eye-container { 
+                width: 100%; 
+                height: 50%; 
+                border-right: none;
+                border-bottom: 3px solid #00ff00;
+            }
+            
+            .eye-container:last-child { border-bottom: none; }
+
+            h1 { font-size: 1.8rem; }
+            
+            .control-panel { min-width: auto; width: 90%; }
+            
+            .resolution-buttons { grid-template-columns: 1fr 1fr; }
+
+            #menu { gap: 15px; }
+        }
+    </style>
+</head>
+<body>
+
+<div id="menu">
+    <div style="text-align: center;">
+        <h1>📹 VR TELEPRESENCE</h1>
+        <div class="server-info">Server: 172.30.152.62:2600</div>
+    </div>
+
+    <div class="control-panel">
+        <h2>📊 Resolution</h2>
+        <div class="resolution-buttons">
+            <button onclick="setResolution(360)">360P⚡</button>
+            <button onclick="setResolution(480)">480P✓</button>
+            <button onclick="setResolution(720)">720P</button>
+            <button onclick="setResolution(1080)">1080P</button>
+        </div>
+
+        <h2 style="margin-top: 20px;">📷 Camera</h2>
+        <div class="button-group">
+            <button class="secondary" onclick="startStream('left')">▶ Left Camera</button>
+            <button class="secondary" onclick="startStream('right')">▶ Right Camera</button>
+            <button class="secondary" onclick="startStream('both')">▶ Stereo View</button>
+        </div>
+
+        <div class="info-box">
+            <strong>💡 Low-Latency Mode:</strong><br>
+            360P: ~100ms latency<br>
+            480P: ~150ms latency<br>
+            720P: ~250ms latency
+        </div>
+    </div>
+</div>
+
+<div id="vr-view">
+    <div class="eye-container">
+        <img id="left-camera" alt="Left Camera">
+        <div class="eye-label">LEFT</div>
+        <div class="latency-display" id="latency-left">-</div>
+    </div>
+    <div class="eye-container">
+        <img id="right-camera" alt="Right Camera">
+        <div class="eye-label right">RIGHT</div>
+        <div class="latency-display right" id="latency-right">-</div>
+    </div>
+    <button class="exit-button" onclick="exitStream()">✕ EXIT</button>
+</div>
+
+<script>
+    const SERVER_IP = '172.30.152.62';
+    const SERVER_PORT = '2600';
+    let selectedResolution = 480;
+    let latencyLeft = 0, latencyRight = 0;
+
+    function setResolution(res) {
+        selectedResolution = res;
+        console.log('Resolution set to:', res + 'P');
+        
+        // Update button styles
+        document.querySelectorAll('.resolution-buttons button').forEach(btn => {
+            btn.style.opacity = btn.innerText.includes(res) ? '1' : '0.5';
+        });
+    }
+
+    function startStream(mode) {
+        console.log('Starting stream:', mode);
+        document.getElementById('menu').style.display = 'none';
+        document.getElementById('vr-view').style.display = 'block';
+        document.documentElement.requestFullscreen?.().catch(() => {});
+
+        const leftImg = document.getElementById('left-camera');
+        const rightImg = document.getElementById('right-camera');
+
+        if (mode === 'left' || mode === 'both') {
+            leftImg.style.display = 'block';
+            leftImg.src = `http://${SERVER_IP}:${SERVER_PORT}/video_left?res=${selectedResolution}&t=${Date.now()}`;
+            trackLatency('left');
+        }
+
+        if (mode === 'right' || mode === 'both') {
+            rightImg.style.display = 'block';
+            rightImg.src = `http://${SERVER_IP}:${SERVER_PORT}/video_right?res=${selectedResolution}&t=${Date.now()}`;
+            trackLatency('right');
+        }
+    }
+
+    function trackLatency(side) {
+        const img = side === 'left' ? document.getElementById('left-camera') : document.getElementById('right-camera');
+        const display = side === 'left' ? document.getElementById('latency-left') : document.getElementById('latency-right');
+        
+        let lastUpdateTime = Date.now();
+
+        img.addEventListener('load', () => {
+            const now = Date.now();
+            const latency = now - lastUpdateTime;
+            if (side === 'left') latencyLeft = latency;
+            else latencyRight = latency;
+            display.innerText = latency + 'ms';
+            lastUpdateTime = now;
+        });
+    }
+
+    function exitStream() {
+        document.exitFullscreen?.().catch(() => {});
+        location.reload();
+    }
+
+    // Set initial resolution button
+    document.querySelectorAll('.resolution-buttons button').forEach(btn => {
+        if (btn.innerText.includes('480')) btn.style.opacity = '1';
+        else btn.style.opacity = '0.5';
+    });
+
+    // Prevent accidental scrolling
+    document.addEventListener('touchmove', (e) => {
+        if (e.scale !== 1) e.preventDefault();
+    }, { passive: false });
+</script>
+
+</body>
+</html>
