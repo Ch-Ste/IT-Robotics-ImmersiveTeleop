@@ -1,4 +1,4 @@
-// --- VR TELEPRESENCE SERVER (H.265 HEVC VERSION - CAMERA ONLY) ---
+// --- VR TELEPRESENCE SERVER (H.265 HEVC VERSION - MP4 CONTAINER) ---
 
 #include <sys/types.h>
 #include <sys/socket.h>
@@ -13,6 +13,7 @@
 #include <mutex>
 #include <cstring>
 #include <chrono>
+#include <cstdint>
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -29,7 +30,7 @@ extern "C" {
 #define VIDEO_WIDTH 1280
 #define VIDEO_HEIGHT 720
 #define VIDEO_FPS 30
-#define HEVC_BITRATE 2500000  // 2.5 Mbps (HEVC is more efficient)
+#define HEVC_BITRATE 2500000  // 2.5 Mbps
 
 // --- GLOBALS ---
 cv::Mat frame_left, frame_right;
@@ -50,25 +51,22 @@ public:
     HEVCEncoder(int w, int h, int fps, int bitrate) 
         : frame_count(0), width(w), height(h) {
         
-        // Find HEVC encoder - try libx265 first
         codec = avcodec_find_encoder_by_name("libx265");
         
         if (!codec) {
-            std::cerr << "✗ libx265 not found! Install with: brew install x265" << std::endl;
+            std::cerr << "✗ libx265 not found!" << std::endl;
             codec_ctx = nullptr;
             return;
         }
 
         std::cout << "✓ Found HEVC encoder: " << codec->name << std::endl;
 
-        // Allocate codec context
         codec_ctx = avcodec_alloc_context3(codec);
         if (!codec_ctx) {
             std::cerr << "✗ Could not allocate codec context" << std::endl;
             return;
         }
 
-        // Configure encoder
         codec_ctx->width = width;
         codec_ctx->height = height;
         codec_ctx->pix_fmt = AV_PIX_FMT_YUV420P;
@@ -78,12 +76,10 @@ public:
         codec_ctx->gop_size = 30;
         codec_ctx->max_b_frames = 4;
         
-        // HEVC specific options
         av_opt_set(codec_ctx->priv_data, "preset", "medium", 0);
         av_opt_set_int(codec_ctx->priv_data, "crf", 28, 0);
         av_opt_set(codec_ctx->priv_data, "aq-mode", "3", 0);
 
-        // Open codec
         int ret = avcodec_open2(codec_ctx, codec, nullptr);
         if (ret < 0) {
             char errbuf[AV_ERROR_MAX_STRING_SIZE];
@@ -95,20 +91,15 @@ public:
         }
 
         std::cout << "✓ HEVC encoder initialized" << std::endl;
-        std::cout << "  Bitrate: " << (bitrate / 1000000.0) << " Mbps" << std::endl;
-        std::cout << "  Resolution: " << width << "x" << height << " @ " << fps << "fps" << std::endl;
 
-        // Allocate frame
         frame = av_frame_alloc();
         frame->format = codec_ctx->pix_fmt;
         frame->width = codec_ctx->width;
         frame->height = codec_ctx->height;
         av_frame_get_buffer(frame, 0);
 
-        // Allocate packet
         pkt = av_packet_alloc();
 
-        // Setup color conversion
         sws_ctx = sws_getContext(width, height, AV_PIX_FMT_BGR24,
                                  width, height, AV_PIX_FMT_YUV420P,
                                  SWS_FAST_BILINEAR, nullptr, nullptr, nullptr);
@@ -177,9 +168,10 @@ void handle_hevc_client(int client_socket, const std::string& stream_type) {
     }
 
     const char* header = "HTTP/1.1 200 OK\r\n"
-                        "Content-Type: video/hevc\r\n"
+                        "Content-Type: video/mp4\r\n"
                         "Cache-Control: no-cache\r\n"
                         "Connection: close\r\n"
+                        "Transfer-Encoding: chunked\r\n"
                         "\r\n";
     send(client_socket, header, (int)strlen(header), 0);
 
@@ -203,10 +195,21 @@ void handle_hevc_client(int client_socket, const std::string& stream_type) {
         if (!frame.empty()) {
             std::vector<uint8_t> encoded;
             if (encoder.encodeFrame(frame, encoded)) {
-                ssize_t sent = send(client_socket, (char*)encoded.data(), (int)encoded.size(), 0);
+                char hex_size[32];
+                snprintf(hex_size, sizeof(hex_size), "%lx\r\n", encoded.size());
                 
+                if (send(client_socket, hex_size, (int)strlen(hex_size), 0) < 0) {
+                    std::cout << "  Client disconnected: " << stream_type << std::endl;
+                    break;
+                }
+                
+                ssize_t sent = send(client_socket, (char*)encoded.data(), (int)encoded.size(), 0);
                 if (sent < 0) {
                     std::cout << "  Client disconnected: " << stream_type << std::endl;
+                    break;
+                }
+                
+                if (send(client_socket, "\r\n", 2, 0) < 0) {
                     break;
                 }
 
@@ -248,11 +251,7 @@ void handle_client(int client_socket) {
     }
 
     const char* msg = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n"
-                     "<html><body>"
-                     "<h1>VR Telepresence Server (H.265 HEVC)</h1>"
-                     "<p><a href='/video_left'>Left Camera Stream</a></p>"
-                     "<p><a href='/video_right'>Right Camera Stream</a></p>"
-                     "</body></html>";
+                     "<html><body><h1>✓ H.265 HEVC Server Running</h1></body></html>";
     send(client_socket, msg, (int)strlen(msg), 0);
     close(client_socket);
 }

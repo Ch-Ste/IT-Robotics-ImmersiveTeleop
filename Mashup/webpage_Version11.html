@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Stereoscopic VR Viewer</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background: linear-gradient(135deg, #0f0f0f 0%, #1a1a2e 100%);
+      color: #e0e0e0;
+      overflow: hidden;
+      height: 100vh;
+    }
+
+    #menu {
+      position: absolute; top: 0; left: 0; width: 100vw; height: 100vh;
+      display: flex; flex-direction: column; justify-content: center; align-items: center;
+      background: linear-gradient(135deg, #0f0f0f 0%, #1a1a2e 100%);
+      z-index: 10;
+      gap: 20px;
+    }
+
+    #menu h1 {
+      font-size: 3.5rem;
+      margin-bottom: 20px;
+      background: linear-gradient(45deg, #00d4ff, #0099ff);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      font-weight: 800;
+    }
+
+    #menu p {
+      font-size: 1.2rem;
+      color: #888;
+      margin-bottom: 40px;
+    }
+
+    .codec-section {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 15px;
+      margin-bottom: 30px;
+    }
+
+    .codec-label {
+      font-size: 1rem;
+      color: #00d4ff;
+      font-weight: bold;
+      text-transform: uppercase;
+      letter-spacing: 2px;
+    }
+
+    .codec-buttons {
+      display: flex;
+      gap: 15px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    button {
+      padding: 16px 40px;
+      font-size: 1.1rem;
+      cursor: pointer;
+      background: linear-gradient(135deg, #007bff, #0056b3);
+      color: white;
+      border: none;
+      border-radius: 12px;
+      min-width: 200px;
+      font-weight: 600;
+      transition: all 0.3s ease;
+      box-shadow: 0 8px 25px rgba(0, 123, 255, 0.3);
+    }
+
+    button:hover {
+      transform: translateY(-3px);
+      box-shadow: 0 12px 35px rgba(0, 123, 255, 0.5);
+    }
+
+    button.secondary {
+      background: linear-gradient(135deg, #6c757d, #5a6268);
+      min-width: 160px;
+    }
+
+    #calib-overlay {
+      display: none;
+      position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+      background: rgba(0, 0, 0, 0.98);
+      z-index: 2000;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      text-align: center;
+    }
+
+    #calib-content {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 20px;
+    }
+
+    #calib-arrow {
+      font-size: 8rem;
+      animation: pulse-arrow 1s ease-in-out infinite;
+    }
+
+    @keyframes pulse-arrow {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.1); }
+    }
+
+    #calib-instruction {
+      font-size: 2rem;
+      font-weight: bold;
+      color: #00d4ff;
+    }
+
+    #calib-hint {
+      font-size: 1.1rem;
+      color: #aaa;
+    }
+
+    #calib-bar-wrap {
+      width: 80vw;
+      height: 20px;
+      background: #333;
+      border-radius: 15px;
+      overflow: hidden;
+    }
+
+    #calib-bar {
+      height: 100%;
+      background: linear-gradient(90deg, #00d4ff, #0099ff);
+      border-radius: 15px;
+    }
+
+    #vr-container {
+      display: none;
+      width: 100vw;
+      height: 100vh;
+      position: relative;
+      background: #000;
+    }
+
+    .eye {
+      width: 50%;
+      height: 100%;
+      float: left;
+      border-right: 3px solid #00d4ff;
+      position: relative;
+      overflow: hidden;
+      background: #111;
+    }
+
+    .eye:last-child { border-right: none; }
+
+    .stream-img, .stream-canvas {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .eye-label {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      background: rgba(0, 212, 255, 0.8);
+      color: black;
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 0.9rem;
+      font-weight: bold;
+      z-index: 5;
+    }
+
+    .codec-badge {
+      position: absolute;
+      top: 40px;
+      left: 10px;
+      background: rgba(255, 152, 0, 0.8);
+      color: black;
+      padding: 4px 10px;
+      border-radius: 4px;
+      font-size: 0.75rem;
+      z-index: 5;
+    }
+
+    .vr-stats {
+      position: absolute;
+      bottom: 10px;
+      right: 10px;
+      background: rgba(0, 0, 0, 0.7);
+      color: #00d4ff;
+      padding: 10px 15px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      z-index: 5;
+    }
+
+    .back-btn {
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      background: linear-gradient(135deg, #dc3545, #c82333);
+      padding: 12px 24px;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      z-index: 100;
+      cursor: pointer;
+      font-weight: 600;
+    }
+
+    .back-btn:hover {
+      transform: translateY(-3px);
+    }
+
+    #data-container {
+      display: none;
+      padding: 40px;
+      overflow-y: auto;
+      max-height: 100vh;
+      background: linear-gradient(135deg, #0f0f0f 0%, #1a1a2e 100%);
+    }
+
+    .data-card {
+      background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+      padding: 25px;
+      border-radius: 12px;
+      max-width: 500px;
+      margin-bottom: 25px;
+      border-left: 4px solid #00d4ff;
+    }
+
+    .data-card h2 {
+      color: #00d4ff;
+      margin-bottom: 15px;
+      font-size: 1.3rem;
+    }
+
+    .value-row {
+      display: flex;
+      justify-content: space-between;
+      margin: 12px 0;
+      border-bottom: 1px solid #333;
+      padding-bottom: 8px;
+    }
+
+    .value-row span:first-child {
+      color: #aaa;
+    }
+
+    .value-row span:last-child {
+      color: #00d4ff;
+    }
+
+    #skip-calib-btn {
+      background: linear-gradient(135deg, #e74c3c, #c0392b);
+      min-width: 200px;
+      padding: 12px 30px;
+      font-size: 0.95rem;
+    }
+
+    @media (max-width: 768px) {
+      button { min-width: 100%; }
+      #menu h1 { font-size: 2.5rem; }
+      .eye { width: 100%; border: none; height: 50%; border-bottom: 3px solid #00d4ff; }
+      .eye:last-child { border-bottom: none; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- MENU -->
+  <div id="menu">
+    <h1>VR TELEPRESENCE</h1>
+    <p>Dual Stereoscopic Camera Streaming</p>
+    
+    <div class="codec-section">
+      <div class="codec-label">MJPEG (Lowest Latency)</div>
+      <div class="codec-buttons">
+        <button onclick="startVRMode('mjpeg')">📹 MJPEG VR</button>
+      </div>
+    </div>
+
+    <div class="codec-section">
+      <div class="codec-label">H.264 (Balanced)</div>
+      <div class="codec-buttons">
+        <button onclick="startVRMode('h264')">🎬 H.264 VR</button>
+      </div>
+    </div>
+
+    <div class="codec-section">
+      <div class="codec-label">H.265 HEVC (Best Compression)</div>
+      <div class="codec-buttons">
+        <button onclick="startVRMode('h265')">🚀 H.265 VR</button>
+      </div>
+    </div>
+
+    <button class="secondary" onclick="showData()">📊 CHECK STATS</button>
+  </div>
+
+  <!-- CALIBRATION -->
+  <div id="calib-overlay">
+    <div id="calib-content">
+      <div id="calib-arrow">⬛</div>
+      <div id="calib-instruction">Look FORWARD</div>
+      <div id="calib-hint">Hold still</div>
+      <div id="calib-bar-wrap">
+        <div id="calib-bar"></div>
+      </div>
+      <div id="calib-step-label">Step 1 / 5</div>
+      <button id="skip-calib-btn" onclick="skipCalibration()">⏭️ SKIP</button>
+    </div>
+  </div>
+
+  <!-- VR VIEW -->
+  <div id="vr-container">
+    <div class="eye" id="left-eye">
+      <img id="img-left" class="stream-img" alt="Left" style="display:none;">
+      <canvas id="canvas-left" class="stream-canvas" style="display:none;"></canvas>
+      <div class="eye-label">LEFT</div>
+      <div class="codec-badge" id="left-codec">MJPEG</div>
+      <div class="vr-stats">FPS: <span id="fps-left">0</span></div>
+    </div>
+    <div class="eye" id="right-eye">
+      <img id="img-right" class="stream-img" alt="Right" style="display:none;">
+      <canvas id="canvas-right" class="stream-canvas" style="display:none;"></canvas>
+      <div class="eye-label">RIGHT</div>
+      <div class="codec-badge" id="right-codec">MJPEG</div>
+      <div class="vr-stats">FPS: <span id="fps-right">0</span></div>
+    </div>
+    <button class="back-btn" onclick="location.reload()">✕ EXIT</button>
+  </div>
+
+  <!-- DATA VIEW -->
+  <div id="data-container">
+    <button class="back-btn" onclick="location.reload()">← Back</button>
+    <div class="data-card">
+      <h2>📊 Stream Info</h2>
+      <div class="value-row"><span>Server:</span> <span>172.30.152.62:2600</span></div>
+      <div class="value-row"><span>Codec:</span> <span id="current-codec">MJPEG</span></div>
+      <div class="value-row"><span>Resolution:</span> <span>1280x720</span></div>
+      <div class="value-row"><span>FPS:</span> <span>30</span></div>
+    </div>
+  </div>
+
+  <script>
+    const PC_IP = '172.30.152.62';
+    const PORT = '2600';
+    let currentCodec = 'mjpeg';
+    let frameCount = 0;
+    let lastFpsTime = Date.now();
+    let skipCalibFlag = false;
+
+    function startVRMode(codec) {
+      currentCodec = codec;
+      console.log('Starting ' + codec.toUpperCase() + ' mode...');
+      
+      skipCalibFlag = false;
+      startCalibration(() => activateVR());
+    }
+
+    function showData() {
+      document.getElementById('menu').style.display = 'none';
+      document.getElementById('data-container').style.display = 'block';
+      document.getElementById('current-codec').innerText = currentCodec.toUpperCase();
+    }
+
+    function skipCalibration() {
+      console.log('Calibration skipped');
+      skipCalibFlag = true;
+      document.getElementById('calib-overlay').style.display = 'none';
+      activateVR();
+    }
+
+    function startCalibration(onDone) {
+      const overlay = document.getElementById('calib-overlay');
+      overlay.style.display = 'flex';
+      
+      let step = 0;
+      const steps = ['Look FORWARD', 'Look LEFT', 'Look RIGHT', 'Look UP', 'Look DOWN'];
+      const arrows = ['⬛', '⬅️', '➡️', '⬆️', '⬇️'];
+
+      function runStep() {
+        if (skipCalibFlag || step >= steps.length) {
+          overlay.style.display = 'none';
+          onDone();
+          return;
+        }
+
+        document.getElementById('calib-instruction').innerText = steps[step];
+        document.getElementById('calib-arrow').innerText = arrows[step];
+        document.getElementById('calib-step-label').innerText = `Step ${step + 1} / 5`;
+        document.getElementById('calib-bar').style.width = '100%';
+
+        const startTime = Date.now();
+        const interval = setInterval(() => {
+          if (skipCalibFlag) {
+            clearInterval(interval);
+            overlay.style.display = 'none';
+            onDone();
+            return;
+          }
+
+          const elapsed = Date.now() - startTime;
+          const pct = Math.max(0, 100 - (elapsed / 3000) * 100);
+          document.getElementById('calib-bar').style.width = pct + '%';
+
+          if (elapsed >= 3000) {
+            clearInterval(interval);
+            step++;
+            runStep();
+          }
+        }, 50);
+      }
+
+      runStep();
+    }
+
+    function activateVR() {
+      document.getElementById('menu').style.display = 'none';
+      document.getElementById('vr-container').style.display = 'block';
+
+      const codec = currentCodec.toUpperCase();
+      document.getElementById('left-codec').innerText = codec;
+      document.getElementById('right-codec').innerText = codec;
+
+      if (currentCodec === 'mjpeg') {
+        document.getElementById('img-left').style.display = 'block';
+        document.getElementById('img-right').style.display = 'block';
+        document.getElementById('img-left').src = `http://${PC_IP}:${PORT}/video_left`;
+        document.getElementById('img-right').src = `http://${PC_IP}:${PORT}/video_right`;
+      } else {
+        document.getElementById('canvas-left').style.display = 'block';
+        document.getElementById('canvas-right').style.display = 'block';
+        
+        const canvasLeft = document.getElementById('canvas-left');
+        const canvasRight = document.getElementById('canvas-right');
+        canvasLeft.width = 1280;
+        canvasLeft.height = 720;
+        canvasRight.width = 1280;
+        canvasRight.height = 720;
+
+        const ctxL = canvasLeft.getContext('2d');
+        const ctxR = canvasRight.getContext('2d');
+
+        [
+          { canvas: canvasLeft, ctx: ctxL, side: 'left' },
+          { canvas: canvasRight, ctx: ctxR, side: 'right' }
+        ].forEach(({ canvas, ctx, side }) => {
+          fetch(`http://${PC_IP}:${PORT}/video_${side}`)
+            .then(r => r.arrayBuffer())
+            .then(data => {
+              ctx.fillStyle = '#222';
+              ctx.fillRect(0, 0, canvas.width, canvas.height);
+              ctx.fillStyle = '#00d4ff';
+              ctx.font = '20px Arial';
+              ctx.textAlign = 'center';
+              ctx.fillText(`${codec} Stream Connected`, canvas.width / 2, canvas.height / 2);
+              ctx.fillText(`(${(data.byteLength / 1048576).toFixed(2)} MB buffered)`, canvas.width / 2, canvas.height / 2 + 30);
+              frameCount++;
+            })
+            .catch(e => {
+              ctx.fillStyle = '#f00';
+              ctx.font = '16px Arial';
+              ctx.textAlign = 'center';
+              ctx.fillText('Connection Error', canvas.width / 2, canvas.height / 2);
+              console.error('Stream error:', e);
+            });
+        });
+      }
+
+      monitorFPS();
+    }
+
+    function monitorFPS() {
+      setInterval(() => {
+        const now = Date.now();
+        const elapsed = now - lastFpsTime;
+        if (elapsed >= 1000) {
+          const fps = Math.round((frameCount * 1000) / elapsed);
+          document.getElementById('fps-left').innerText = fps;
+          frameCount = 0;
+          lastFpsTime = now;
+        }
+      }, 100);
+    }
+
+    // Track frame loads
+    document.addEventListener('load', (e) => {
+      if (e.target.classList.contains('stream-img')) {
+        frameCount++;
+      }
+    }, true);
+  </script>
+</body>
+</html>
