@@ -1,4 +1,4 @@
-// --- VR TELEPRESENCE SERVER (fMP4 H.264/H.265) ---
+// --- VR TELEPRESENCE SERVER (ROBUST fMP4 H.264) ---
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
@@ -25,23 +25,22 @@ extern "C" {
 cv::Mat frame_left, frame_right;
 std::mutex mtx_frames;
 
-// Modern signature: 'const uint8_t*' for the buffer parameter
+// Fixed signature for modern FFmpeg: added 'const'
 static int write_packet_cb(void* opaque, const uint8_t* buf, int buf_size) {
     int sock = *(int*)opaque;
     return (int)send(sock, (const char*)buf, buf_size, 0);
 }
 
 void stream_video(int client_sock, std::string side) {
-    std::cout << "✓ Client connected to " << side << " stream" << std::endl;
+    std::cout << "✓ New Client: " << side << " eye" << std::endl;
 
-    // 1. Send HTTP Header
+    // Send HTTP Header with CORS so Android browser doesn't block it
     std::string header = "HTTP/1.1 200 OK\r\n"
                         "Content-Type: video/mp4\r\n"
                         "Access-Control-Allow-Origin: *\r\n"
                         "Connection: close\r\n\r\n";
     send(client_sock, header.c_str(), (int)header.length(), 0);
 
-    // 2. Setup FFmpeg Format Context
     AVFormatContext* fmt_ctx = nullptr;
     avformat_alloc_output_context2(&fmt_ctx, nullptr, "mp4", nullptr);
 
@@ -50,7 +49,6 @@ void stream_video(int client_sock, std::string side) {
     AVIOContext* avio_ctx = avio_alloc_context(avio_ctx_buffer, avio_ctx_buff_size, 1, &client_sock, nullptr, write_packet_cb, nullptr);
     fmt_ctx->pb = avio_ctx;
 
-    // 3. Setup H.264 Encoder (Baseline profile for maximum mobile compatibility)
     const AVCodec* codec = avcodec_find_encoder(AV_CODEC_ID_H264);
     AVStream* stream = avformat_new_stream(fmt_ctx, codec);
     AVCodecContext* c = avcodec_alloc_context3(codec);
@@ -60,24 +58,23 @@ void stream_video(int client_sock, std::string side) {
     c->time_base = {1, 30}; 
     c->framerate = {30, 1};
     c->pix_fmt = AV_PIX_FMT_YUV420P;
-    c->bit_rate = 2500000;
-    c->gop_size = 10; // Frequent keyframes allow browser to "jump in" quickly
+    c->bit_rate = 1500000;
+    c->gop_size = 10; 
 
     av_opt_set(c->priv_data, "preset", "ultrafast", 0);
     av_opt_set(c->priv_data, "tune", "zerolatency", 0);
-    // Force baseline profile to ensure Android hardware decoding works
-    av_opt_set(c->priv_data, "profile", "baseline", 0);
+    // Baseline is mandatory for most Android hardware decoders
+    av_opt_set(c->priv_data, "profile", "baseline", 0); 
 
     avcodec_open2(c, codec, nullptr);
     avcodec_parameters_from_context(stream->codecpar, c);
 
-    // 4. Fragmented MP4 Flags
+    // Fragmented MP4 Flags
     AVDictionary* opts = nullptr;
     av_dict_set(&opts, "movflags", "empty_moov+omit_tfhd_offset+frag_keyframe+default_base_moof", 0);
     
     if (avformat_write_header(fmt_ctx, &opts) < 0) return;
 
-    // 5. Processing Loop
     SwsContext* sws = sws_getContext(WIDTH, HEIGHT, AV_PIX_FMT_BGR24, WIDTH, HEIGHT, AV_PIX_FMT_YUV420P, SWS_BILINEAR, nullptr, nullptr, nullptr);
     AVFrame* frame = av_frame_alloc();
     frame->format = c->pix_fmt; 
@@ -134,7 +131,7 @@ int main() {
     int opt = 1;
     setsockopt(server, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
 
-    // FIX: Manual initialization to avoid narrowing error on macOS
+    // Fix: Explicitly initialize structure to avoid narrowing error [macOS/NDK]
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
@@ -142,12 +139,12 @@ int main() {
     addr.sin_port = htons(PORT);
 
     if (bind(server, (struct sockaddr*)&addr, sizeof(addr)) < 0) {
-        std::cerr << "✗ Bind failed" << std::endl;
+        std::cerr << "✗ Bind failed on port " << PORT << std::endl;
         return -1;
     }
     
     listen(server, 5);
-    std::cout << "✓ fMP4 Server running on port " << PORT << std::endl;
+    std::cout << "✓ fMP4 Server active: 172.30.152.62:" << PORT << std::endl;
 
     while (true) {
         int client = accept(server, nullptr, nullptr);

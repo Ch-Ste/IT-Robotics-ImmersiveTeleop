@@ -3,18 +3,16 @@ project(VRTelepresence)
 
 set(CMAKE_CXX_STANDARD 17)
 
-# 1. OpenCV
-find_package(OpenCV REQUIRED)
+# Find OpenCV
+find_package(OpenCV REQUIRED COMPONENTS core videoio imgproc)
 
-# 2. FFmpeg Detection
+# FFmpeg Detection (Standard macOS/Linux)
 if(APPLE)
-    # macOS Logic
     if(EXISTS /opt/homebrew)
         set(BREW_PREFIX /opt/homebrew)
     else()
         set(BREW_PREFIX /usr/local)
     endif()
-    
     set(FFMPEG_INCLUDE_DIRS ${BREW_PREFIX}/include)
     set(FFMPEG_LIBRARIES 
         ${BREW_PREFIX}/lib/libavformat.dylib
@@ -24,7 +22,6 @@ if(APPLE)
     )
     set(X264_LIBRARIES ${BREW_PREFIX}/lib/libx264.dylib)
 else()
-    # Linux Logic
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(FFMPEG REQUIRED libavformat libavcodec libavutil libswscale)
     pkg_check_modules(X264 x264)
