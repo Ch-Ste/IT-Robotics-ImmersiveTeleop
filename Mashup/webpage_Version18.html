@@ -1,0 +1,865 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+    <title>VR Telepresence Control</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        html, body { width: 100vw; height: 100vh; overflow: hidden; font-family: 'Courier New', monospace; }
+        
+        body { background: #000; color: #0f0; }
+
+        /* ===== MENU PAGE ===== */
+        #menu {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            gap: 20px;
+            background: linear-gradient(135deg, #000 0%, #001a00 100%);
+            padding: 20px;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        .header h1 { 
+            font-size: 2.5rem; 
+            color: #00ff00;
+            text-shadow: 0 0 20px #00ff00;
+            margin-bottom: 10px;
+            letter-spacing: 2px;
+        }
+
+        .server-info {
+            color: #888;
+            font-size: 0.9rem;
+            border: 1px solid #0f0;
+            padding: 10px 20px;
+            border-radius: 5px;
+            background: rgba(0, 255, 0, 0.05);
+        }
+
+        .control-panel {
+            background: rgba(0, 255, 0, 0.08);
+            border: 2px solid #0f0;
+            border-radius: 10px;
+            padding: 25px;
+            min-width: 350px;
+            max-width: 500px;
+        }
+
+        .panel-title {
+            color: #00ff00;
+            font-size: 1.2rem;
+            margin-bottom: 15px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            border-bottom: 2px solid #0f0;
+            padding-bottom: 10px;
+        }
+
+        .button-group {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+
+        button {
+            padding: 12px 20px;
+            font-size: 0.95rem;
+            background: linear-gradient(135deg, #00ff00, #00cc00);
+            color: #000;
+            border: 2px solid #0f0;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: all 0.2s;
+            box-shadow: 0 0 15px rgba(0, 255, 0, 0.3);
+            font-family: 'Courier New', monospace;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        button:hover {
+            transform: scale(1.05);
+            box-shadow: 0 0 25px rgba(0, 255, 0, 0.6);
+            background: #00ff00;
+        }
+
+        button:active { transform: scale(0.95); }
+
+        button.active {
+            background: #00ff00;
+            box-shadow: 0 0 30px rgba(0, 255, 0, 0.8);
+        }
+
+        button.secondary {
+            background: linear-gradient(135deg, #0099ff, #0066ff);
+            border-color: #0099ff;
+            box-shadow: 0 0 15px rgba(0, 153, 255, 0.3);
+        }
+
+        button.secondary:hover {
+            box-shadow: 0 0 25px rgba(0, 153, 255, 0.6);
+            background: #0099ff;
+        }
+
+        .codec-selector {
+            margin-bottom: 20px;
+        }
+
+        .codec-btn {
+            padding: 15px;
+            font-size: 1rem;
+            margin-bottom: 8px;
+            text-align: left;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .codec-info {
+            font-size: 0.8rem;
+            color: #888;
+        }
+
+        .resolution-selector {
+            margin-bottom: 20px;
+        }
+
+        .res-btn {
+            padding: 12px 20px;
+            font-size: 0.9rem;
+            margin-bottom: 8px;
+            text-align: left;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: rgba(0, 255, 0, 0.1);
+            border: 1px solid #0f0;
+        }
+
+        .res-info {
+            font-size: 0.75rem;
+            color: #888;
+        }
+
+        .stats-box {
+            background: rgba(0, 255, 0, 0.05);
+            border-left: 3px solid #ffff00;
+            padding: 12px;
+            margin-top: 15px;
+            border-radius: 4px;
+            font-size: 0.85rem;
+            color: #aaa;
+        }
+
+        .stat-row {
+            display: flex;
+            justify-content: space-between;
+            margin: 5px 0;
+        }
+
+        .stat-label { color: #888; }
+        .stat-value { color: #0f0; font-weight: bold; }
+
+        /* ===== VR VIEW PAGE ===== */
+        #vr-view {
+            display: none;
+            width: 100vw;
+            height: 100vh;
+            position: relative;
+            background: #000;
+        }
+
+        .eye-container {
+            width: 50%;
+            height: 100%;
+            float: left;
+            border-right: 3px solid #0f0;
+            overflow: hidden;
+            position: relative;
+        }
+
+        .eye-container:last-child { border-right: none; }
+
+        img, video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+
+        .eye-label {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            background: rgba(0, 255, 0, 0.9);
+            color: #000;
+            padding: 8px 15px;
+            border-radius: 6px;
+            font-weight: bold;
+            font-size: 0.9rem;
+            z-index: 10;
+            box-shadow: 0 0 10px rgba(0, 255, 0, 0.5);
+        }
+
+        .eye-label.right { left: auto; right: 15px; }
+
+        .stats-overlay {
+            position: absolute;
+            bottom: 20px;
+            left: 15px;
+            background: rgba(0, 0, 0, 0.85);
+            color: #0f0;
+            padding: 12px 15px;
+            border-radius: 6px;
+            font-size: 0.8rem;
+            z-index: 10;
+            font-family: 'Courier New', monospace;
+            border: 1px solid #0f0;
+            box-shadow: 0 0 15px rgba(0, 255, 0, 0.3);
+            min-width: 200px;
+        }
+
+        .stats-overlay.right {
+            left: auto;
+            right: 15px;
+        }
+
+        .stat-line {
+            display: flex;
+            justify-content: space-between;
+            margin: 4px 0;
+            gap: 20px;
+        }
+
+        .stat-name { color: #888; }
+        .stat-val { color: #0f0; font-weight: bold; }
+
+        .latency-value {
+            font-size: 1.2rem;
+            font-weight: bold;
+            margin-top: 8px;
+            padding-top: 8px;
+            border-top: 1px solid #0f0;
+        }
+
+        .latency-good { color: #00ff00; }
+        .latency-ok { color: #ffff00; }
+        .latency-bad { color: #ff6600; }
+
+        .fps-bar {
+            width: 100%;
+            height: 4px;
+            background: #333;
+            border-radius: 2px;
+            margin-top: 6px;
+            overflow: hidden;
+        }
+
+        .fps-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #0f0, #0f0);
+            width: 100%;
+            transition: width 0.1s;
+        }
+
+        .network-indicator {
+            position: absolute;
+            top: 15px;
+            right: 15px;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: #0f0;
+            box-shadow: 0 0 10px #0f0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.6rem;
+            font-weight: bold;
+            color: #000;
+            z-index: 10;
+        }
+
+        .network-indicator.warning {
+            background: #ffff00;
+            color: #000;
+        }
+
+        .network-indicator.error {
+            background: #ff6600;
+            color: #000;
+        }
+
+        .codec-display {
+            position: absolute;
+            top: 50px;
+            right: 15px;
+            background: rgba(0, 0, 0, 0.85);
+            color: #0f0;
+            padding: 8px 12px;
+            border-radius: 6px;
+            font-size: 0.8rem;
+            z-index: 10;
+            border: 1px solid #0f0;
+        }
+
+        .resolution-display {
+            position: absolute;
+            top: 85px;
+            right: 15px;
+            background: rgba(0, 0, 0, 0.85);
+            color: #0f0;
+            padding: 8px 12px;
+            border-radius: 6px;
+            font-size: 0.8rem;
+            z-index: 10;
+            border: 1px solid #0f0;
+        }
+
+        .resolution-controls {
+            position: absolute;
+            top: 130px;
+            right: 15px;
+            background: rgba(0, 0, 0, 0.85);
+            border: 1px solid #0f0;
+            border-radius: 6px;
+            padding: 8px;
+            z-index: 10;
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        .res-control-btn {
+            padding: 6px 12px;
+            font-size: 0.75rem;
+            background: linear-gradient(135deg, #0f0, #00cc00);
+            color: #000;
+            border: 1px solid #0f0;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+            min-width: 70px;
+        }
+
+        .res-control-btn:hover {
+            background: #0f0;
+        }
+
+        .res-control-btn.active {
+            box-shadow: 0 0 15px rgba(0, 255, 0, 0.6);
+        }
+
+        .exit-button {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: linear-gradient(135deg, #ff0000, #cc0000);
+            color: white;
+            padding: 12px 30px;
+            border: 2px solid #ff0000;
+            border-radius: 25px;
+            font-weight: bold;
+            cursor: pointer;
+            z-index: 100;
+            box-shadow: 0 0 20px rgba(255, 0, 0, 0.3);
+            transition: all 0.2s;
+            font-family: 'Courier New', monospace;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .exit-button:hover {
+            transform: translateX(-50%) scale(1.05);
+            box-shadow: 0 0 30px rgba(255, 0, 0, 0.6);
+        }
+
+        @media (max-width: 900px) {
+            .eye-container { 
+                width: 100%; 
+                height: 50%; 
+                border-right: none;
+                border-bottom: 3px solid #0f0;
+            }
+            
+            .eye-container:last-child { border-bottom: none; }
+
+            .header h1 { font-size: 1.8rem; }
+            
+            .control-panel { min-width: auto; width: 95%; }
+
+            #menu { gap: 15px; padding: 10px; }
+
+            .stats-overlay { font-size: 0.7rem; padding: 10px; }
+
+            .resolution-controls {
+                top: auto;
+                bottom: 80px;
+                right: auto;
+                left: 15px;
+                flex-direction: row;
+                flex-wrap: wrap;
+            }
+
+            .codec-display, .resolution-display {
+                top: auto;
+                right: auto;
+                left: 15px;
+                bottom: auto;
+            }
+
+            .codec-display { bottom: 200px; }
+            .resolution-display { bottom: 170px; }
+        }
+    </style>
+</head>
+<body>
+
+<!-- ===== MENU PAGE ===== -->
+<div id="menu">
+    <div class="header">
+        <h1>📹 VR TELEPRESENCE</h1>
+        <div class="server-info">
+            🖥️ SERVER: 172.30.152.62:2600<br>
+            📡 STATUS: <span id="server-status" style="color: #00ff00;">● ONLINE</span>
+        </div>
+    </div>
+
+    <div class="control-panel">
+        <!-- CODEC SELECTOR -->
+        <div class="panel-title">🎬 Codec</div>
+        <div class="codec-selector">
+            <button class="codec-btn active" onclick="selectCodec('mjpeg', this)">
+                <div>
+                    <div>MJPEG ⚡ BEST FOR VR</div>
+                    <div class="codec-info">Low latency, universal support</div>
+                </div>
+            </button>
+            <button class="codec-btn" onclick="selectCodec('h264', this)">
+                <div>
+                    <div>H.264 (Experimental)</div>
+                    <div class="codec-info">Better compression, higher latency</div>
+                </div>
+            </button>
+            <button class="codec-btn" onclick="selectCodec('h265', this)">
+                <div>
+                    <div>H.265 HEVC (Experimental)</div>
+                    <div class="codec-info">Best compression, needs modern browser</div>
+                </div>
+            </button>
+        </div>
+
+        <!-- RESOLUTION SELECTOR -->
+        <div class="panel-title">⚙️ Resolution</div>
+        <div class="resolution-selector">
+            <button class="res-btn active" onclick="selectResolution(360, this)">
+                <div>
+                    <div>360P ⚡</div>
+                    <div class="codec-info">640x360 | ~100ms latency</div>
+                </div>
+            </button>
+            <button class="res-btn active" onclick="selectResolution(480, this)">
+                <div>
+                    <div>480P ✓ RECOMMENDED</div>
+                    <div class="codec-info">854x480 | ~150ms latency</div>
+                </div>
+            </button>
+            <button class="res-btn" onclick="selectResolution(720, this)">
+                <div>
+                    <div>720P</div>
+                    <div class="codec-info">1280x720 | ~250ms latency</div>
+                </div>
+            </button>
+            <button class="res-btn" onclick="selectResolution(1080, this)">
+                <div>
+                    <div>1080P</div>
+                    <div class="codec-info">1920x1080 | ~400ms latency</div>
+                </div>
+            </button>
+        </div>
+
+        <!-- CAMERA SELECTOR -->
+        <div class="panel-title">📷 Camera</div>
+        <div class="button-group">
+            <button class="secondary" onclick="startStream('left')">▶ LEFT CAMERA</button>
+            <button class="secondary" onclick="startStream('right')">▶ RIGHT CAMERA</button>
+            <button class="secondary" onclick="startStream('both')">▶ STEREO VIEW</button>
+        </div>
+
+        <div class="stats-box">
+            <strong>ℹ️ SYSTEM INFO</strong>
+            <div class="stat-row">
+                <span class="stat-label">Current Codec:</span>
+                <span class="stat-value" id="current-codec">MJPEG</span>
+            </div>
+            <div class="stat-row">
+                <span class="stat-label">Current Res:</span>
+                <span class="stat-value" id="current-res">480P</span>
+            </div>
+            <div class="stat-row">
+                <span class="stat-label">WiFi Band:</span>
+                <span class="stat-value">5 GHz</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ===== VR VIEW PAGE ===== -->
+<div id="vr-view">
+    <!-- LEFT EYE -->
+    <div class="eye-container">
+        <!-- MJPEG: Use <img> tag -->
+        <img id="left-img" alt="Left Camera" style="display:none;">
+        <!-- H.264/H.265: Use <video> tag -->
+        <video id="left-video" style="display:none;" autoplay muted playsinline></video>
+        
+        <div class="eye-label">● LEFT</div>
+        <div class="network-indicator" id="network-left">●</div>
+        <div class="codec-display" id="codec-display-left">MJPEG</div>
+        <div class="resolution-display" id="res-display-left">480P</div>
+        <div class="resolution-controls" id="res-controls-left">
+            <button class="res-control-btn active" onclick="changeResolution('left', 360, this)">360P</button>
+            <button class="res-control-btn active" onclick="changeResolution('left', 480, this)">480P</button>
+            <button class="res-control-btn" onclick="changeResolution('left', 720, this)">720P</button>
+            <button class="res-control-btn" onclick="changeResolution('left', 1080, this)">1080P</button>
+        </div>
+        
+        <div class="stats-overlay" id="stats-left">
+            <div class="stat-line">
+                <span class="stat-name">FPS</span>
+                <span class="stat-val" id="fps-left">0</span>
+            </div>
+            <div class="stat-line">
+                <span class="stat-name">MB/s</span>
+                <span class="stat-val" id="mbps-left">0.0</span>
+            </div>
+            <div class="stat-line">
+                <span class="stat-name">Age</span>
+                <span class="stat-val" id="age-left">0ms</span>
+            </div>
+            <div class="latency-value" id="latency-left">-ms</div>
+            <div class="fps-bar">
+                <div class="fps-fill" id="fps-bar-left"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- RIGHT EYE -->
+    <div class="eye-container">
+        <!-- MJPEG: Use <img> tag -->
+        <img id="right-img" alt="Right Camera" style="display:none;">
+        <!-- H.264/H.265: Use <video> tag -->
+        <video id="right-video" style="display:none;" autoplay muted playsinline></video>
+        
+        <div class="eye-label right">● RIGHT</div>
+        <div class="network-indicator" id="network-right">●</div>
+        <div class="codec-display right" id="codec-display-right">MJPEG</div>
+        <div class="resolution-display right" id="res-display-right">480P</div>
+        <div class="resolution-controls" id="res-controls-right">
+            <button class="res-control-btn active" onclick="changeResolution('right', 360, this)">360P</button>
+            <button class="res-control-btn active" onclick="changeResolution('right', 480, this)">480P</button>
+            <button class="res-control-btn" onclick="changeResolution('right', 720, this)">720P</button>
+            <button class="res-control-btn" onclick="changeResolution('right', 1080, this)">1080P</button>
+        </div>
+        
+        <div class="stats-overlay right" id="stats-right">
+            <div class="stat-line">
+                <span class="stat-name">FPS</span>
+                <span class="stat-val" id="fps-right">0</span>
+            </div>
+            <div class="stat-line">
+                <span class="stat-name">MB/s</span>
+                <span class="stat-val" id="mbps-right">0.0</span>
+            </div>
+            <div class="stat-line">
+                <span class="stat-name">Age</span>
+                <span class="stat-val" id="age-right">0ms</span>
+            </div>
+            <div class="latency-value" id="latency-right">-ms</div>
+            <div class="fps-bar">
+                <div class="fps-fill" id="fps-bar-right"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- EXIT BUTTON -->
+    <button class="exit-button" onclick="exitStream()">✕ EXIT</button>
+</div>
+
+<script>
+    const SERVER_IP = '172.30.152.62';
+    const SERVER_PORT = '2600';
+    let selectedCodec = 'mjpeg';
+    let selectedResolution = 480;
+    let isStreaming = false;
+    let streamMode = 'both';
+
+    // Real-time metrics tracking
+    const metrics = {
+        left: {
+            frameCount: 0,
+            lastFrameTime: 0,
+            lastLatency: 0,
+            lastLoad: Date.now(),
+            fps: 0,
+            currentRes: 480,
+            codec: 'mjpeg'
+        },
+        right: {
+            frameCount: 0,
+            lastFrameTime: 0,
+            lastLatency: 0,
+            lastLoad: Date.now(),
+            fps: 0,
+            currentRes: 480,
+            codec: 'mjpeg'
+        }
+    };
+
+    function selectCodec(codec, btn) {
+        selectedCodec = codec;
+        console.log('Codec set to:', codec.toUpperCase());
+        document.getElementById('current-codec').textContent = codec.toUpperCase();
+        
+        // Update button styles
+        document.querySelectorAll('.codec-btn').forEach(b => {
+            b.classList.remove('active');
+        });
+        btn.classList.add('active');
+    }
+
+    function selectResolution(res, btn) {
+        selectedResolution = res;
+        console.log('Resolution set to:', res + 'P');
+        document.getElementById('current-res').textContent = res + 'P';
+        
+        // Update button styles
+        document.querySelectorAll('.res-btn').forEach(b => {
+            b.classList.remove('active');
+        });
+        btn.classList.add('active');
+    }
+
+    function changeResolution(side, res, btn) {
+        console.log(`Changing ${side} to ${res}P`);
+        
+        metrics[side].currentRes = res;
+        document.getElementById(`res-display-${side}`).textContent = res + 'P';
+        
+        // Update button styles
+        document.querySelectorAll(`#res-controls-${side} .res-control-btn`).forEach(b => {
+            b.classList.remove('active');
+        });
+        btn.classList.add('active');
+
+        // Restart stream with new resolution
+        restartStream(side, res);
+    }
+
+    function startStream(mode) {
+        console.log('Starting stream:', mode, 'Codec:', selectedCodec.toUpperCase());
+        isStreaming = true;
+        streamMode = mode;
+        
+        document.getElementById('menu').style.display = 'none';
+        document.getElementById('vr-view').style.display = 'block';
+        document.documentElement.requestFullscreen?.().catch(() => {});
+
+        if (mode === 'left' || mode === 'both') {
+            loadStream('left', selectedResolution);
+        }
+
+        if (mode === 'right' || mode === 'both') {
+            loadStream('right', selectedResolution);
+        }
+
+        // Update stats every 100ms
+        updateStatsInterval();
+    }
+
+    function loadStream(side, res) {
+        metrics[side].currentRes = res;
+        metrics[side].codec = selectedCodec;
+
+        const imgElement = document.getElementById(`${side}-img`);
+        const videoElement = document.getElementById(`${side}-video`);
+
+        // Hide both, show appropriate one
+        imgElement.style.display = 'none';
+        videoElement.style.display = 'none';
+
+        // Update displays
+        document.getElementById(`codec-display-${side}`).textContent = selectedCodec.toUpperCase();
+        document.getElementById(`res-display-${side}`).textContent = res + 'P';
+
+        if (selectedCodec === 'mjpeg') {
+            // Use <img> tag for MJPEG (native multipart/x-mixed-replace support)
+            const url = `http://${SERVER_IP}:${SERVER_PORT}/video_${side}?res=${res}&t=${Date.now()}`;
+            console.log(`Loading MJPEG stream: ${url}`);
+            imgElement.src = url;
+            imgElement.style.display = 'block';
+            trackMetricsImg(imgElement, side);
+        } else if (selectedCodec === 'h264' || selectedCodec === 'h265') {
+            // Use <video> tag for H.264/H.265
+            const url = `http://${SERVER_IP}:${SERVER_PORT}/video_${side}?res=${res}&t=${Date.now()}`;
+            console.log(`Loading ${selectedCodec.toUpperCase()} stream: ${url}`);
+            videoElement.src = url;
+            videoElement.style.display = 'block';
+            trackMetricsVideo(videoElement, side);
+        }
+    }
+
+    function restartStream(side, res) {
+        if (isStreaming) {
+            loadStream(side, res);
+        }
+    }
+
+    function trackMetricsImg(imgElement, side) {
+        const metric = metrics[side];
+        
+        imgElement.addEventListener('load', () => {
+            const now = Date.now();
+            const latency = now - metric.lastLoad;
+            
+            metric.lastLatency = latency;
+            metric.lastFrameTime = now;
+            metric.frameCount++;
+            metric.lastLoad = now;
+
+            updateLatencyDisplay(side, latency);
+        });
+
+        imgElement.addEventListener('error', () => {
+            console.error('Failed to load MJPEG frame for', side);
+            updateNetworkStatus(side, 'error');
+        });
+    }
+
+    function trackMetricsVideo(videoElement, side) {
+        const metric = metrics[side];
+        
+        videoElement.addEventListener('loadstart', () => {
+            console.log(`Video stream started for ${side}`);
+            updateNetworkStatus(side, 'good');
+        });
+
+        videoElement.addEventListener('playing', () => {
+            const now = Date.now();
+            const latency = now - metric.lastLoad;
+            metric.lastLatency = latency;
+            metric.lastFrameTime = now;
+            metric.frameCount++;
+            metric.lastLoad = now;
+            updateLatencyDisplay(side, latency);
+        });
+
+        videoElement.addEventListener('error', () => {
+            console.error('Video error for', side, videoElement.error);
+            updateNetworkStatus(side, 'error');
+        });
+    }
+
+    function updateLatencyDisplay(side, latency) {
+        const display = document.getElementById(`latency-${side}`);
+        const networkIndicator = document.getElementById(`network-${side}`);
+        
+        display.textContent = latency + 'ms';
+        
+        if (latency < 150) {
+            display.className = 'latency-value latency-good';
+            networkIndicator.className = 'network-indicator';
+        } else if (latency < 300) {
+            display.className = 'latency-value latency-ok';
+            networkIndicator.className = 'network-indicator warning';
+        } else {
+            display.className = 'latency-value latency-bad';
+            networkIndicator.className = 'network-indicator error';
+        }
+    }
+
+    function updateNetworkStatus(side, status) {
+        const indicator = document.getElementById(`network-${side}`);
+        if (status === 'error') {
+            indicator.className = 'network-indicator error';
+            indicator.textContent = '✕';
+        } else {
+            indicator.className = 'network-indicator';
+            indicator.textContent = '●';
+        }
+    }
+
+    function updateStatsInterval() {
+        if (!isStreaming) return;
+
+        setInterval(() => {
+            ['left', 'right'].forEach(side => {
+                const metric = metrics[side];
+                const now = Date.now();
+                const elapsed = (now - metric.lastFrameTime) / 1000;
+                
+                if (elapsed > 0 && elapsed < 5) {
+                    metric.fps = Math.round(1 / elapsed);
+                }
+
+                document.getElementById(`fps-${side}`).textContent = metric.fps;
+
+                let estimatedSize = 0;
+                switch(metric.currentRes) {
+                    case 360: estimatedSize = 30000; break;
+                    case 480: estimatedSize = 50000; break;
+                    case 720: estimatedSize = 100000; break;
+                    case 1080: estimatedSize = 200000; break;
+                }
+                
+                const mbps = (estimatedSize * 8 * metric.fps) / 1000000;
+                document.getElementById(`mbps-${side}`).textContent = mbps.toFixed(1);
+
+                const age = now - metric.lastFrameTime;
+                document.getElementById(`age-${side}`).textContent = age + 'ms';
+
+                const fpsPercent = Math.min((metric.fps / 60) * 100, 100);
+                document.getElementById(`fps-bar-${side}`).style.width = fpsPercent + '%';
+            });
+        }, 100);
+    }
+
+    function exitStream() {
+        isStreaming = false;
+        document.exitFullscreen?.().catch(() => {});
+        location.reload();
+    }
+
+    // Check server status
+    async function checkServerStatus() {
+        try {
+            const response = await fetch(`http://${SERVER_IP}:${SERVER_PORT}/status`, {timeout: 5000});
+            document.getElementById('server-status').textContent = '● ONLINE';
+            document.getElementById('server-status').style.color = '#00ff00';
+        } catch (e) {
+            document.getElementById('server-status').textContent = '○ OFFLINE';
+            document.getElementById('server-status').style.color = '#ff6600';
+        }
+    }
+
+    checkServerStatus();
+    setInterval(checkServerStatus, 5000);
+
+    // Prevent accidental scrolling
+    document.addEventListener('touchmove', (e) => {
+        if (e.scale !== 1) e.preventDefault();
+    }, { passive: false });
+</script>
+
+</body>
+</html>
