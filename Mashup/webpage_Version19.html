@@ -576,28 +576,37 @@
     }
 
     function loadStream(side, res) {
-        metrics[side].codec = selectedCodec;
+    const video = document.getElementById(`${side}-video`);
+    video.style.display = 'block';
 
-        const imgElement = document.getElementById(`${side}-img`);
-        const videoElement = document.getElementById(`${side}-video`);
-
-        imgElement.style.display = 'none';
-        videoElement.style.display = 'none';
-
-        if (selectedCodec === 'mjpeg') {
-            const url = `http://${SERVER_IP}:${SERVER_PORT}/video_${side}?res=${res}&t=${Date.now()}`;
-            console.log(`✓ Loading MJPEG: ${url}`);
-            imgElement.src = url;
-            imgElement.style.display = 'block';
-            trackMetricsImg(imgElement, side);
-        } else if (selectedCodec === 'h264') {
-            const url = `http://${SERVER_IP}:${SERVER_PORT}/video_${side}?res=${res}&t=${Date.now()}`;
-            console.log(`✓ Loading H.264: ${url}`);
-            videoElement.src = url;
-            videoElement.style.display = 'block';
-            trackMetricsVideo(videoElement, side);
-        }
+    // Check if browser supports MediaSource
+    if (!window.MediaSource) {
+        console.error("MSE not supported");
+        return;
     }
+
+    const ms = new MediaSource();
+    video.src = URL.createObjectURL(ms);
+
+    ms.addEventListener('sourceopen', () => {
+        // H.264 Main Profile Mime Type
+        const sb = ms.addSourceBuffer('video/mp4; codecs="avc1.42E01E"');
+        
+        // Fetch the stream and feed the SourceBuffer
+        fetch(`http://${SERVER_IP}:${SERVER_PORT}/video_${side}?res=${res}`)
+            .then(response => {
+                const reader = response.body.getReader();
+                function push() {
+                    reader.read().then(({done, value}) => {
+                        if (done) return;
+                        sb.appendBuffer(value);
+                        push();
+                    });
+                }
+                push();
+            });
+    });
+}
 
     function trackMetricsImg(imgElement, side) {
         const metric = metrics[side];
