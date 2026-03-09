@@ -3,147 +3,177 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-    <title>VR Command Center - MJPEG</title>
+    <title>VR Command Center - Physical Trigger</title>
     <style>
         :root { --neon-green: #00ff00; --bg-dark: #050505; --panel-bg: rgba(10, 10, 10, 0.9); }
-        body { background: var(--bg-dark); margin: 0; display: flex; height: 100vh; overflow: hidden; font-family: 'Segoe UI', 'Courier New', monospace; color: white; }
+        body { background: var(--bg-dark); margin: 0; display: flex; height: 100vh; overflow: hidden; font-family: 'Segoe UI', monospace; color: white; }
         
-        /* Viewport Configuration */
         .viewport { position: relative; width: 50%; height: 100%; overflow: hidden; border-right: 1px solid #111; background: #000; }
-        .stream { width: 100%; height: 100%; object-fit: cover; transition: transform 0.2s ease; }
+        .stream { width: 100%; height: 100%; object-fit: cover; }
 
-        /* Performance HUD */
-        #hud {
-            position: absolute; top: 20px; left: 50%; transform: translateX(-50%);
-            display: none; gap: 30px; background: var(--panel-bg);
-            padding: 12px 25px; border-radius: 50px; border: 1px solid var(--neon-green);
-            z-index: 2000; box-shadow: 0 0 15px rgba(0, 255, 0, 0.2);
+        /* Calibration Overlay */
+        #calib-overlay {
+            display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.95);
+            z-index: 5000; flex-direction: column; justify-content: center; align-items: center; text-align: center;
         }
-        .metric { text-align: center; }
-        .metric-label { font-size: 10px; text-transform: uppercase; color: #888; display: block; }
-        .metric-value { font-size: 18px; font-weight: bold; color: var(--neon-green); }
+        #calib-arrow { font-size: 5rem; color: var(--neon-green); margin-bottom: 10px; }
+        #calib-bar-wrap { width: 60vw; height: 10px; background: #222; border-radius: 5px; margin: 20px 0; overflow: hidden; }
+        #calib-bar { height: 100%; width: 0%; background: var(--neon-green); box-shadow: 0 0 10px var(--neon-green); }
 
-        /* Menu Overlay */
-        #overlay { 
-            position: absolute; inset: 0; background: radial-gradient(circle, #111 0%, #000 100%);
-            display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 3000;
-        }
-        .panel { 
-            background: var(--panel-bg); padding: 40px; border: 1px solid #333; 
-            border-radius: 20px; text-align: center; width: 320px;
-        }
+        #overlay { position: absolute; inset: 0; background: radial-gradient(circle, #111 0%, #000 100%); display: flex; align-items: center; justify-content: center; z-index: 3000; }
+        .panel { background: var(--panel-bg); padding: 40px; border: 1px solid #333; border-radius: 20px; text-align: center; width: 320px; }
         
-        /* UI Elements */
-        select, button { width: 100%; padding: 15px; margin: 10px 0; border-radius: 8px; font-weight: bold; cursor: pointer; border: none; }
-        button.primary { background: var(--neon-green); color: #000; text-transform: uppercase; }
-        button.secondary { background: #222; color: #fff; border: 1px solid #444; }
-        button.danger { background: #ff3333; color: #fff; position: fixed; bottom: 20px; right: 20px; width: auto; z-index: 4000; display: none; padding: 10px 20px; }
-        select { background: #111; color: var(--neon-green); border: 1px solid #444; }
-
-        /* Scanline Effect for VR Feel */
-        .scanline { position: absolute; top: 0; left: 0; width: 100%; height: 2px; background: rgba(0, 255, 0, 0.1); linear-gradient(to bottom, transparent, rgba(0,255,0,0.1) 50%, transparent); animation: scan 4s linear infinite; pointer-events: none; z-index: 10; }
-        @keyframes scan { from { top: 0; } to { top: 100%; } }
+        #hud { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); display: none; gap: 30px; background: var(--panel-bg); padding: 12px 25px; border-radius: 50px; border: 1px solid var(--neon-green); z-index: 2000; }
+        
+        button { width: 100%; padding: 15px; margin: 10px 0; border-radius: 8px; font-weight: bold; cursor: pointer; border: none; text-transform: uppercase; }
+        .primary { background: var(--neon-green); color: #000; }
+        .secondary { background: #222; color: #fff; border: 1px solid #444; }
+        .danger { background: #ff3333; color: #fff; position: fixed; bottom: 20px; right: 20px; width: auto; z-index: 4000; display: none; padding: 10px 20px; }
+        
+        .trigger-hint { font-size: 12px; color: #888; margin-top: 15px; border-top: 1px solid #333; padding-top: 10px; }
     </style>
 </head>
 <body>
 
+    <div id="calib-overlay">
+        <div id="calib-arrow">⬛</div>
+        <h2 id="calib-instr">Center Your Head</h2>
+        <p id="calib-hint">Hold perfectly still...</p>
+        <div id="calib-bar-wrap"><div id="calib-bar"></div></div>
+    </div>
+
     <div id="overlay">
         <div class="panel">
-            <h2 style="color: var(--neon-green); margin-top: 0;">LINK ESTABLISHED</h2>
-            <p style="font-size: 12px; color: #666;">SERVER: 172.30.152.62:2600</p>
+            <h2 style="color: var(--neon-green);">VR COMMAND</h2>
+            <p style="font-size: 14px;">Press <strong>Volume Button</strong> to start</p>
             
-            <label style="font-size: 11px; color: #aaa;">STREAM QUALITY</label>
-            <select id="resSelect">
+            <select id="resSelect" style="width:100%; padding:10px; background:#000; color:var(--neon-green); border:1px solid #444;">
                 <option value="480">480P - Balanced</option>
-                <option value="720">720P - High Def</option>
-                <option value="1080">1080P - Max Quality</option>
-                <option value="360">360P - Min Latency</option>
+                <option value="720">720P - HD</option>
+                <option value="1080">1080P - Ultra</option>
+                <option value="360">360P - Fast</option>
             </select>
 
-            <button class="primary" onclick="connect()">Start VR Session</button>
-            <button class="secondary" onclick="connect(false)">Quick Test (No Fullscreen)</button>
+            <div class="trigger-hint">
+                Wait for "Ready" then click any side button <br> (Volume Up or Down)
+            </div>
         </div>
     </div>
 
     <div id="hud">
-        <div class="metric"><span class="metric-label">Signal</span><span id="fps-val" class="metric-value">0</span><span style="font-size: 10px; color: var(--neon-green);"> FPS</span></div>
-        <div class="metric"><span class="metric-label">Data</span><span id="bps-val" class="metric-value">0.0</span><span style="font-size: 10px; color: var(--neon-green);"> Mbps</span></div>
-        <div class="metric"><span class="metric-label">Ping</span><span id="lat-val" class="metric-value">--</span><span style="font-size: 10px; color: var(--neon-green);"> ms</span></div>
+        <div style="text-align:center"><small>FPS</small><div id="fps-val" style="color:var(--neon-green); font-weight:bold">0</div></div>
+        <div style="text-align:center"><small>Mbps</small><div id="bps-val" style="color:var(--neon-green); font-weight:bold">0.0</div></div>
     </div>
 
-    <button id="btnDisconnect" class="danger" onclick="disconnect()">X DISCONNECT SESSION</button>
+    <button id="btnDisconnect" class="danger" onclick="disconnect()">Disconnect</button>
 
-    <div class="viewport"><div class="scanline"></div><img id="left" class="stream"></div>
-    <div class="viewport"><div class="scanline"></div><img id="right" class="stream"></div>
+    <div class="viewport"><img id="left" class="stream"></div>
+    <div class="viewport"><img id="right" class="stream"></div>
 
     <script>
-        const IP = "172.30.152.62";
-        const PORT = "2600";
-        
-        let frameCount = 0;
-        let totalBytes = 0;
-        let lastTime = performance.now();
+        const IP = "172.30.152.62", PORT = "2600";
+        let calibRef = { alpha: 0, beta: 0, gamma: 0 }, isCalibrated = false;
+        let lastRaw = { alpha: 0, beta: 0, gamma: 0 };
+        let lastSent = 0;
         let monitorAbort = new AbortController();
 
-        function connect(goFullscreen = true) {
-            const res = document.getElementById('resSelect').value;
-            const ts = Date.now();
+        // PHYSICAL BUTTON LISTENER 
+        window.addEventListener('keydown', (e) => {
+            // Check for VolumeUp (AudioVolumeUp) or VolumeDown (AudioVolumeDown)
+            if (e.key === "AudioVolumeUp" || e.key === "AudioVolumeDown" || e.code === "VolumeUp" || e.code === "VolumeDown") {
+                e.preventDefault(); // Prevent volume slider from appearing
+                if (!isCalibrated && document.getElementById('calib-overlay').style.display !== 'flex') {
+                    runCalibration();
+                }
+            }
+        });
 
-            // Reveal UI
+        window.addEventListener('deviceorientation', (e) => {
+            lastRaw = { alpha: e.alpha || 0, beta: e.beta || 0, gamma: e.gamma || 0 };
+            if(isCalibrated) handleMovement();
+        }, true);
+
+        function runCalibration() {
             document.getElementById('overlay').style.display = 'none';
+            document.getElementById('calib-overlay').style.display = 'flex';
+            
+            let start = Date.now();
+            let timer = setInterval(() => {
+                let elapsed = Date.now() - start;
+                let pct = (elapsed / 3000) * 100;
+                document.getElementById('calib-bar').style.width = pct + '%';
+                
+                if(elapsed >= 3000) {
+                    clearInterval(timer);
+                    calibRef = {...lastRaw}; // Capture zero point 
+                    isCalibrated = true;
+                    document.getElementById('calib-overlay').style.display = 'none';
+                    startStream();
+                }
+            }, 50);
+        }
+
+        function handleMovement() {
+            const now = Date.now();
+            if (now - lastSent < 50) return; // Throttle to 20Hz to avoid network flood 
+
+            // Calculate movement relative to calibration point
+            let a = Math.round(512 + (lastRaw.alpha - calibRef.alpha)); 
+            let b = Math.round(512 + (lastRaw.beta - calibRef.beta));
+            let g = Math.round(512 + (lastRaw.gamma - calibRef.gamma));
+
+            // Clamp values for motor safety 
+            a = Math.max(0, Math.min(1023, a));
+            b = Math.max(0, Math.min(1023, b));
+            g = Math.max(0, Math.min(1023, g));
+
+            // Send to your C++ Server (assumes endpoint /set_pose exists)
+            fetch(`http://${IP}:${PORT}/set_pose?a=${a}&b=${b}&c=${g}`, { mode: 'no-cors' })
+                .catch(() => {});
+            
+            lastSent = now;
+        }
+
+        function startStream() {
+            const res = document.getElementById('resSelect').value;
             document.getElementById('hud').style.display = 'flex';
             document.getElementById('btnDisconnect').style.display = 'block';
-
-            // Start Streams
-            document.getElementById('left').src = `http://${IP}:${PORT}/video_left?res=${res}&cache=${ts}`;
-            document.getElementById('right').src = `http://${IP}:${PORT}/video_right?res=${res}&cache=${ts}`;
-
-            // Reset monitoring
+            const ts = Date.now();
+            document.getElementById('left').src = `http://${IP}:${PORT}/video_left?res=${res}&t=${ts}`;
+            document.getElementById('right').src = `http://${IP}:${PORT}/video_right?res=${res}&t=${ts}`;
+            
             monitorAbort = new AbortController();
-            startMonitoring(`http://${IP}:${PORT}/video_left?res=${res}&cache=${ts}`, monitorAbort.signal);
-
-            if (goFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+            startMonitoring(`http://${IP}:${PORT}/video_left?res=${res}&t=${ts}`, monitorAbort.signal);
+            document.documentElement.requestFullscreen().catch(() => {});
         }
 
         function disconnect() {
-            // Stop stream and monitor
             monitorAbort.abort();
+            isCalibrated = false;
             document.getElementById('left').src = "";
             document.getElementById('right').src = "";
-
-            // Reset UI
             document.getElementById('overlay').style.display = 'flex';
             document.getElementById('hud').style.display = 'none';
             document.getElementById('btnDisconnect').style.display = 'none';
-
-            if (document.fullscreenElement) document.exitFullscreen();
         }
 
         async function startMonitoring(url, signal) {
+            let frameCount = 0, totalBytes = 0, lastTime = performance.now();
             try {
                 const response = await fetch(url, { signal });
                 const reader = response.body.getReader();
-                let lastFrameTime = performance.now();
-
                 while (true) {
                     const { done, value } = await reader.read();
                     if (done) break;
-
-                    const now = performance.now();
-                    frameCount++;
-                    totalBytes += value.length;
-
+                    frameCount++; totalBytes += value.length;
+                    let now = performance.now();
                     if (now - lastTime > 1000) {
-                        const elapsed = (now - lastTime) / 1000;
-                        document.getElementById('fps-val').innerText = Math.round(frameCount / elapsed);
-                        document.getElementById('bps-val').innerText = ((totalBytes * 8) / (1024 * 1024) / elapsed).toFixed(1);
-                        document.getElementById('lat-val').innerText = Math.round(now - lastFrameTime);
-
+                        document.getElementById('fps-val').innerText = Math.round(frameCount / ((now - lastTime)/1000));
+                        document.getElementById('bps-val').innerText = ((totalBytes * 8) / (1024 * 1024) / ((now - lastTime)/1000)).toFixed(1);
                         frameCount = 0; totalBytes = 0; lastTime = now;
                     }
-                    lastFrameTime = now;
                 }
-            } catch (e) { if (e.name !== 'AbortError') console.error("Monitor lost:", e); }
+            } catch (e) {}
         }
     </script>
 </body>
