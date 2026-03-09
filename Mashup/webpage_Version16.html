@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+    <title>VR Telepresence Control</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        html, body { width: 100vw; height: 100vh; overflow: hidden; font-family: 'Courier New', monospace; }
+        
+        body { background: #000; color: #0f0; }
+
+        /* ===== MENU PAGE ===== */
+        #menu {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            gap: 20px;
+            background: linear-gradient(135deg, #000 0%, #001a00 100%);
+            padding: 20px;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        .header h1 { 
+            font-size: 2.5rem; 
+            color: #00ff00;
+            text-shadow: 0 0 20px #00ff00;
+            margin-bottom: 10px;
+            letter-spacing: 2px;
+        }
+
+        .server-info {
+            color: #888;
+            font-size: 0.9rem;
+            border: 1px solid #0f0;
+            padding: 10px 20px;
+            border-radius: 5px;
+            background: rgba(0, 255, 0, 0.05);
+        }
+
+        .control-panel {
+            background: rgba(0, 255, 0, 0.08);
+            border: 2px solid #0f0;
+            border-radius: 10px;
+            padding: 25px;
+            min-width: 350px;
+            max-width: 500px;
+        }
+
+        .panel-title {
+            color: #00ff00;
+            font-size: 1.2rem;
+            margin-bottom: 15px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            border-bottom: 2px solid #0f0;
+            padding-bottom: 10px;
+        }
+
+        .button-group {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+
+        .resolution-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+
+        button {
+            padding: 12px 20px;
+            font-size: 0.95rem;
+            background: linear-gradient(135deg, #00ff00, #00cc00);
+            color: #000;
+            border: 2px solid #0f0;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: all 0.2s;
+            box-shadow: 0 0 15px rgba(0, 255, 0, 0.3);
+            font-family: 'Courier New', monospace;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        button:hover {
+            transform: scale(1.05);
+            box-shadow: 0 0 25px rgba(0, 255, 0, 0.6);
+            background: #00ff00;
+        }
+
+        button:active { transform: scale(0.95); }
+
+        button.secondary {
+            background: linear-gradient(135deg, #0099ff, #0066ff);
+            border-color: #0099ff;
+            box-shadow: 0 0 15px rgba(0, 153, 255, 0.3);
+        }
+
+        button.secondary:hover {
+            box-shadow: 0 0 25px rgba(0, 153, 255, 0.6);
+            background: #0099ff;
+        }
+
+        .resolution-selector {
+            margin-bottom: 20px;
+        }
+
+        .resolution-option {
+            display: flex;
+            justify-content: space-between;
+            padding: 8px;
+            margin: 5px 0;
+            background: rgba(0, 255, 0, 0.05);
+            border: 1px solid #0f0;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .resolution-option:hover {
+            background: rgba(0, 255, 0, 0.1);
+            box-shadow: inset 0 0 10px rgba(0, 255, 0, 0.2);
+        }
+
+        .resolution-option input[type="radio"] {
+            cursor: pointer;
+        }
+
+        .latency-badge {
+            font-size: 0.8rem;
+            color: #ffff00;
+            font-weight: bold;
+        }
+
+        .stats-box {
+            background: rgba(0, 255, 0, 0.05);
+            border-left: 3px solid #ffff00;
+            padding: 12px;
+            margin-top: 15px;
+            border-radius: 4px;
+            font-size: 0.85rem;
+            color: #aaa;
+        }
+
+        .stat-row {
+            display: flex;
+            justify-content: space-between;
+            margin: 5px 0;
+        }
+
+        .stat-label { color: #888; }
+        .stat-value { color: #0f0; font-weight: bold; }
+
+        /* ===== VR VIEW PAGE ===== */
+        #vr-view {
+            display: none;
+            width: 100vw;
+            height: 100vh;
+            position: relative;
+            background: #000;
+        }
+
+        .eye-container {
+            width: 50%;
+            height: 100%;
+            float: left;
+            border-right: 3px solid #0f0;
+            overflow: hidden;
+            position: relative;
+        }
+
+        .eye-container:last-child { border-right: none; }
+
+        img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+
+        .eye-label {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            background: rgba(0, 255, 0, 0.9);
+            color: #000;
+            padding: 8px 15px;
+            border-radius: 6px;
+            font-weight: bold;
+            font-size: 0.9rem;
+            z-index: 10;
+            box-shadow: 0 0 10px rgba(0, 255, 0, 0.5);
+        }
+
+        .eye-label.right { left: auto; right: 15px; }
+
+        /* Real-time stats overlay */
+        .stats-overlay {
+            position: absolute;
+            bottom: 20px;
+            left: 15px;
+            background: rgba(0, 0, 0, 0.85);
+            color: #0f0;
+            padding: 12px 15px;
+            border-radius: 6px;
+            font-size: 0.8rem;
+            z-index: 10;
+            font-family: 'Courier New', monospace;
+            border: 1px solid #0f0;
+            box-shadow: 0 0 15px rgba(0, 255, 0, 0.3);
+            min-width: 200px;
+        }
+
+        .stats-overlay.right {
+            left: auto;
+            right: 15px;
+        }
+
+        .stat-line {
+            display: flex;
+            justify-content: space-between;
+            margin: 4px 0;
+            gap: 20px;
+        }
+
+        .stat-name { color: #888; }
+        .stat-val { color: #0f0; font-weight: bold; }
+
+        .latency-value {
+            font-size: 1.2rem;
+            font-weight: bold;
+            margin-top: 8px;
+            padding-top: 8px;
+            border-top: 1px solid #0f0;
+        }
+
+        .latency-good { color: #00ff00; }
+        .latency-ok { color: #ffff00; }
+        .latency-bad { color: #ff6600; }
+
+        .fps-bar {
+            width: 100%;
+            height: 4px;
+            background: #333;
+            border-radius: 2px;
+            margin-top: 6px;
+            overflow: hidden;
+        }
+
+        .fps-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #0f0, #0f0);
+            width: 100%;
+            transition: width 0.1s;
+        }
+
+        .network-indicator {
+            position: absolute;
+            top: 15px;
+            right: 15px;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: #0f0;
+            box-shadow: 0 0 10px #0f0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.6rem;
+            font-weight: bold;
+            color: #000;
+            z-index: 10;
+        }
+
+        .network-indicator.warning {
+            background: #ffff00;
+            color: #000;
+        }
+
+        .network-indicator.error {
+            background: #ff6600;
+            color: #000;
+        }
+
+        .exit-button {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: linear-gradient(135deg, #ff0000, #cc0000);
+            color: white;
+            padding: 12px 30px;
+            border: 2px solid #ff0000;
+            border-radius: 25px;
+            font-weight: bold;
+            cursor: pointer;
+            z-index: 100;
+            box-shadow: 0 0 20px rgba(255, 0, 0, 0.3);
+            transition: all 0.2s;
+            font-family: 'Courier New', monospace;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .exit-button:hover {
+            transform: translateX(-50%) scale(1.05);
+            box-shadow: 0 0 30px rgba(255, 0, 0, 0.6);
+        }
+
+        .debug-console {
+            position: absolute;
+            bottom: 80px;
+            right: 15px;
+            background: rgba(0, 0, 0, 0.9);
+            color: #0f0;
+            padding: 10px;
+            border-radius: 4px;
+            font-size: 0.7rem;
+            max-height: 150px;
+            overflow-y: auto;
+            border: 1px solid #0f0;
+            width: 250px;
+            display: none;
+            z-index: 10;
+        }
+
+        .debug-console.show { display: block; }
+
+        @media (max-width: 900px) {
+            .eye-container { 
+                width: 100%; 
+                height: 50%; 
+                border-right: none;
+                border-bottom: 3px solid #0f0;
+            }
+            
+            .eye-container:last-child { border-bottom: none; }
+
+            .header h1 { font-size: 1.8rem; }
+            
+            .control-panel { min-width: auto; width: 95%; }
+            
+            .resolution-grid { grid-template-columns: 1fr 1fr; }
+
+            #menu { gap: 15px; padding: 10px; }
+
+            .stats-overlay { font-size: 0.7rem; padding: 10px; }
+        }
+    </style>
+</head>
+<body>
+
+<!-- ===== MENU PAGE ===== -->
+<div id="menu">
+    <div class="header">
+        <h1>📹 VR TELEPRESENCE</h1>
+        <div class="server-info">
+            🖥️ SERVER: 172.30.152.62:2600<br>
+            📡 STATUS: <span id="server-status" style="color: #00ff00;">● ONLINE</span>
+        </div>
+    </div>
+
+    <div class="control-panel">
+        <div class="panel-title">⚙️ Resolution</div>
+        <div class="resolution-selector">
+            <label class="resolution-option">
+                <input type="radio" name="resolution" value="360" onchange="setResolution(360)">
+                <span>360P ⚡</span>
+                <span class="latency-badge">~100ms</span>
+            </label>
+            <label class="resolution-option">
+                <input type="radio" name="resolution" value="480" checked onchange="setResolution(480)">
+                <span>480P ✓</span>
+                <span class="latency-badge">~150ms</span>
+            </label>
+            <label class="resolution-option">
+                <input type="radio" name="resolution" value="720" onchange="setResolution(720)">
+                <span>720P</span>
+                <span class="latency-badge">~250ms</span>
+            </label>
+            <label class="resolution-option">
+                <input type="radio" name="resolution" value="1080" onchange="setResolution(1080)">
+                <span>1080P</span>
+                <span class="latency-badge">~400ms</span>
+            </label>
+        </div>
+
+        <div class="panel-title">📷 Camera</div>
+        <div class="button-group">
+            <button class="secondary" onclick="startStream('left')">▶ LEFT CAMERA</button>
+            <button class="secondary" onclick="startStream('right')">▶ RIGHT CAMERA</button>
+            <button class="secondary" onclick="startStream('both')">▶ STEREO VIEW</button>
+        </div>
+
+        <div class="stats-box">
+            <strong>ℹ️ SYSTEM INFO</strong>
+            <div class="stat-row">
+                <span class="stat-label">WiFi Band:</span>
+                <span class="stat-value">5 GHz (Low Latency)</span>
+            </div>
+            <div class="stat-row">
+                <span class="stat-label">Connection:</span>
+                <span class="stat-value" id="connection-status">Ready</span>
+            </div>
+            <div class="stat-row">
+                <span class="stat-label">Recommended:</span>
+                <span class="stat-value">480P for VR</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ===== VR VIEW PAGE ===== -->
+<div id="vr-view">
+    <!-- LEFT EYE -->
+    <div class="eye-container">
+        <img id="left-camera" alt="Left Camera">
+        <div class="eye-label">● LEFT</div>
+        <div class="network-indicator" id="network-left">●</div>
+        <div class="stats-overlay" id="stats-left">
+            <div class="stat-line">
+                <span class="stat-name">FPS</span>
+                <span class="stat-val" id="fps-left">0</span>
+            </div>
+            <div class="stat-line">
+                <span class="stat-name">MB/s</span>
+                <span class="stat-val" id="mbps-left">0.0</span>
+            </div>
+            <div class="stat-line">
+                <span class="stat-name">Frame Age</span>
+                <span class="stat-val" id="age-left">0ms</span>
+            </div>
+            <div class="latency-value" id="latency-left">-ms</div>
+            <div class="fps-bar">
+                <div class="fps-fill" id="fps-bar-left"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- RIGHT EYE -->
+    <div class="eye-container">
+        <img id="right-camera" alt="Right Camera">
+        <div class="eye-label">● RIGHT</div>
+        <div class="network-indicator" id="network-right">●</div>
+        <div class="stats-overlay right" id="stats-right">
+            <div class="stat-line">
+                <span class="stat-name">FPS</span>
+                <span class="stat-val" id="fps-right">0</span>
+            </div>
+            <div class="stat-line">
+                <span class="stat-name">MB/s</span>
+                <span class="stat-val" id="mbps-right">0.0</span>
+            </div>
+            <div class="stat-line">
+                <span class="stat-name">Frame Age</span>
+                <span class="stat-val" id="age-right">0ms</span>
+            </div>
+            <div class="latency-value" id="latency-right">-ms</div>
+            <div class="fps-bar">
+                <div class="fps-fill" id="fps-bar-right"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- DEBUG CONSOLE -->
+    <div class="debug-console" id="debug-console"></div>
+
+    <!-- EXIT BUTTON -->
+    <button class="exit-button" onclick="exitStream()">✕ EXIT</button>
+</div>
+
+<script>
+    const SERVER_IP = '172.30.152.62';
+    const SERVER_PORT = '2600';
+    let selectedResolution = 480;
+    let isStreaming = false;
+
+    // Real-time metrics tracking
+    const metrics = {
+        left: {
+            frameCount: 0,
+            totalBytes: 0,
+            lastFrameTime: 0,
+            lastLatency: 0,
+            lastLoad: Date.now(),
+            fps: 0
+        },
+        right: {
+            frameCount: 0,
+            totalBytes: 0,
+            lastFrameTime: 0,
+            lastLatency: 0,
+            lastLoad: Date.now(),
+            fps: 0
+        }
+    };
+
+    function setResolution(res) {
+        selectedResolution = res;
+        console.log('Resolution set to:', res + 'P');
+        document.querySelectorAll('input[name="resolution"]').forEach(r => {
+            r.checked = r.value === res.toString();
+        });
+    }
+
+    function startStream(mode) {
+        console.log('Starting stream:', mode);
+        isStreaming = true;
+        document.getElementById('menu').style.display = 'none';
+        document.getElementById('vr-view').style.display = 'block';
+        document.documentElement.requestFullscreen?.().catch(() => {});
+
+        const leftImg = document.getElementById('left-camera');
+        const rightImg = document.getElementById('right-camera');
+
+        if (mode === 'left' || mode === 'both') {
+            const url = `http://${SERVER_IP}:${SERVER_PORT}/video_left?res=${selectedResolution}&t=${Date.now()}`;
+            leftImg.src = url;
+            trackMetrics(leftImg, 'left');
+        }
+
+        if (mode === 'right' || mode === 'both') {
+            const url = `http://${SERVER_IP}:${SERVER_PORT}/video_right?res=${selectedResolution}&t=${Date.now()}`;
+            rightImg.src = url;
+            trackMetrics(rightImg, 'right');
+        }
+
+        // Update stats every 100ms
+        updateStatsInterval();
+    }
+
+    function trackMetrics(imgElement, side) {
+        const metric = metrics[side];
+        
+        imgElement.addEventListener('load', () => {
+            const now = Date.now();
+            const latency = now - metric.lastLoad;
+            
+            metric.lastLatency = latency;
+            metric.lastFrameTime = now;
+            metric.frameCount++;
+            metric.lastLoad = now;
+
+            // Estimate size from image
+            const img = new Image();
+            img.src = imgElement.src;
+            metric.totalBytes += (imgElement.naturalWidth * imgElement.naturalHeight) / 100;
+
+            updateLatencyDisplay(side, latency);
+        });
+
+        imgElement.addEventListener('error', () => {
+            console.error('Failed to load frame for', side);
+            updateNetworkStatus(side, 'error');
+        });
+    }
+
+    function updateLatencyDisplay(side, latency) {
+        const display = document.getElementById(`latency-${side}`);
+        const networkIndicator = document.getElementById(`network-${side}`);
+        
+        display.textContent = latency + 'ms';
+        
+        // Color coding based on latency
+        if (latency < 150) {
+            display.className = 'latency-value latency-good';
+            networkIndicator.className = 'network-indicator';
+        } else if (latency < 300) {
+            display.className = 'latency-value latency-ok';
+            networkIndicator.className = 'network-indicator warning';
+        } else {
+            display.className = 'latency-value latency-bad';
+            networkIndicator.className = 'network-indicator error';
+        }
+    }
+
+    function updateNetworkStatus(side, status) {
+        const indicator = document.getElementById(`network-${side}`);
+        if (status === 'error') {
+            indicator.className = 'network-indicator error';
+            indicator.textContent = '✕';
+        }
+    }
+
+    function updateStatsInterval() {
+        if (!isStreaming) return;
+
+        setInterval(() => {
+            ['left', 'right'].forEach(side => {
+                const metric = metrics[side];
+                const now = Date.now();
+                const elapsed = (now - metric.lastFrameTime) / 1000;
+                
+                if (elapsed > 0) {
+                    metric.fps = Math.round(1 / elapsed);
+                }
+
+                // Update FPS display
+                document.getElementById(`fps-${side}`).textContent = metric.fps;
+
+                // Update Mbps display
+                const mbps = (metric.totalBytes * 8) / (elapsed * 1000000) || 0;
+                document.getElementById(`mbps-${side}`).textContent = mbps.toFixed(1);
+
+                // Update frame age
+                const age = now - metric.lastFrameTime;
+                document.getElementById(`age-${side}`).textContent = age + 'ms';
+
+                // Update FPS bar
+                const fpsPercent = Math.min((metric.fps / 60) * 100, 100);
+                document.getElementById(`fps-bar-${side}`).style.width = fpsPercent + '%';
+
+                // Debug log
+                logDebug(`${side.toUpperCase()}: ${metric.fps}fps | ${metric.lastLatency}ms | ${mbps.toFixed(1)}Mbps`);
+            });
+        }, 100);
+    }
+
+    function logDebug(msg) {
+        const console = document.getElementById('debug-console');
+        const line = document.createElement('div');
+        line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+        console.appendChild(line);
+        
+        // Keep only last 10 lines
+        while (console.children.length > 10) {
+            console.removeChild(console.firstChild);
+        }
+        console.scrollTop = console.scrollHeight;
+    }
+
+    function exitStream() {
+        isStreaming = false;
+        document.exitFullscreen?.().catch(() => {});
+        location.reload();
+    }
+
+    // Toggle debug console with double-click
+    document.addEventListener('dblclick', () => {
+        const debugConsole = document.getElementById('debug-console');
+        debugConsole.classList.toggle('show');
+    });
+
+    // Prevent accidental scrolling
+    document.addEventListener('touchmove', (e) => {
+        if (e.scale !== 1) e.preventDefault();
+    }, { passive: false });
+
+    // Check server status
+    async function checkServerStatus() {
+        try {
+            const response = await fetch(`http://${SERVER_IP}:${SERVER_PORT}/status`, {timeout: 5000});
+            document.getElementById('server-status').textContent = '● ONLINE';
+            document.getElementById('server-status').style.color = '#00ff00';
+        } catch (e) {
+            document.getElementById('server-status').textContent = '○ OFFLINE';
+            document.getElementById('server-status').style.color = '#ff6600';
+        }
+    }
+
+    checkServerStatus();
+    setInterval(checkServerStatus, 5000);
+</script>
+
+</body>
+</html>
