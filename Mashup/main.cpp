@@ -1,4 +1,5 @@
 // --- 3-AXIS ROBOT SERVER ---
+// Added: Stereo binaural audio streaming endpoint for Roland CS-10EM
 
 #if defined(_WIN32) || defined(_WIN64)
   #include <winsock2.h>
@@ -14,42 +15,153 @@
 #include <mutex>
 #include <atomic>
 #include <cstring>
+#include <vector>
+#include <deque>
+#include <condition_variable>
 #include "dynamixel_sdk.h"
+
+// ---- PortAudio for mic capture ----
+#include <portaudio.h>
+#pragma comment(lib, "portaudio_x64.lib")
 
 // --- CONFIGURATION ---
 #define PORT 2600
-#define CAM_ID_LEFT 0
+#define CAM_ID_LEFT  0
 #define CAM_ID_RIGHT 1
 
-// Motor IDs (Must match what you set in Wizard!)
-#define ID_ALPHA 1  // Pan (Left/Right)
-#define ID_BETA  2  // Tilt (Up/Down)
-#define ID_GAMMA 3  // Roll (Head Tilt)
+// Motor IDs
+#define ID_ALPHA 1
+#define ID_BETA  2
+#define ID_GAMMA 3
 
-#define BAUDRATE 1000000
-#define DEVICENAME "COM8"  // <--- CHECK COM PORT
+#define BAUDRATE         1000000
+#define DEVICENAME       "COM8"
 #define PROTOCOL_VERSION 1.0
 
 // Memory Addresses for AX-12A
 #define ADDR_MX_TORQUE_ENABLE 24
 #define ADDR_MX_GOAL_POSITION 30
-#define LEN_MX_GOAL_POSITION  2   // 2 bytes for position
+#define LEN_MX_GOAL_POSITION  2
+
+// --- AUDIO CONFIGURATION ---
+#define AUDIO_SAMPLE_RATE   44100
+#define AUDIO_CHANNELS      2         // Stereo — Left ear / Right ear
+#define AUDIO_FRAMES_CHUNK  1024      // Samples per chunk (~23ms at 44100)
+#define AUDIO_DEVICE_INDEX  9         // <--- Check console for correct Roland ID. (-1 = system default)
 
 // --- GLOBALS ---
 cv::Mat frame_left, frame_right;
 std::mutex mtx_frames;
 
-// Thread-safe targets for 3 motors (Default 512 = Center)
 std::atomic<int> target_alpha(512);
 std::atomic<int> target_beta(512);
 std::atomic<int> target_gamma(512);
 
-// --- MOTOR THREAD (SyncWrite Implementation) ---
+// Audio ring buffer
+struct AudioChunk {
+    std::vector<int16_t> samples; // interleaved stereo: L, R, L, R ...
+};
+std::deque<AudioChunk>  audio_queue;
+std::mutex              mtx_audio;
+std::condition_variable cv_audio;
+const size_t            MAX_AUDIO_QUEUE = 10; // ~230ms max buffered
+
+// --- PORTAUDIO CALLBACK ---
+static int pa_callback(
+    const void* inputBuffer, void* /*outputBuffer*/,
+    unsigned long framesPerBuffer,
+    const PaStreamCallbackTimeInfo* /*timeInfo*/,
+    PaStreamCallbackFlags /*statusFlags*/,
+    void* /*userData*/)
+{
+    if (!inputBuffer) return paContinue;
+
+    const int16_t* in = static_cast<const int16_t*>(inputBuffer);
+    AudioChunk chunk;
+    chunk.samples.assign(in, in + framesPerBuffer * AUDIO_CHANNELS);
+
+    {
+        std::lock_guard<std::mutex> lock(mtx_audio);
+        if (audio_queue.size() >= MAX_AUDIO_QUEUE)
+            audio_queue.pop_front();
+        audio_queue.push_back(std::move(chunk));
+    }
+    cv_audio.notify_all();
+    return paContinue;
+}
+
+// --- AUDIO CAPTURE THREAD ---
+void audio_capture_thread_func() {
+    PaError err = Pa_Initialize();
+    if (err != paNoError) {
+        std::cerr << "PortAudio init error: " << Pa_GetErrorText(err) << std::endl;
+        return;
+    }
+
+    int numDevices = Pa_GetDeviceCount();
+    std::cout << "\n=== Audio Devices ===" << std::endl;
+    for (int i = 0; i < numDevices; i++) {
+        const PaDeviceInfo* info = Pa_GetDeviceInfo(i);
+        std::cout << "  [" << i << "] " << info->name
+                  << " (in:" << info->maxInputChannels
+                  << " out:" << info->maxOutputChannels << ")" << std::endl;
+    }
+
+    PaDeviceIndex deviceIndex = (AUDIO_DEVICE_INDEX == -1)
+                                    ? Pa_GetDefaultInputDevice()
+                                    : AUDIO_DEVICE_INDEX;
+
+    if (deviceIndex == paNoDevice) {
+        std::cerr << "AUDIO ERROR: No input device found." << std::endl;
+        Pa_Terminate();
+        return;
+    }
+
+    std::cout << "\nUsing audio device [" << deviceIndex << "]: "
+              << Pa_GetDeviceInfo(deviceIndex)->name << std::endl;
+
+    PaStreamParameters inputParams{};
+    inputParams.device                    = deviceIndex;
+    inputParams.channelCount              = AUDIO_CHANNELS;
+    inputParams.sampleFormat              = paInt16;
+    inputParams.suggestedLatency          = Pa_GetDeviceInfo(deviceIndex)->defaultLowInputLatency;
+    inputParams.hostApiSpecificStreamInfo = nullptr;
+
+    PaStream* stream = nullptr;
+    err = Pa_OpenStream(
+        &stream,
+        &inputParams,
+        nullptr,
+        AUDIO_SAMPLE_RATE,
+        AUDIO_FRAMES_CHUNK,
+        paClipOff,
+        pa_callback,
+        nullptr
+    );
+
+    if (err != paNoError) {
+        std::cerr << "AUDIO ERROR opening stream: " << Pa_GetErrorText(err) << std::endl;
+        Pa_Terminate();
+        return;
+    }
+
+    Pa_StartStream(stream);
+    std::cout << "Stereo audio capture started at "
+              << AUDIO_SAMPLE_RATE << " Hz (Roland CS-10EM binaural)" << std::endl;
+
+    while (true) {
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+    }
+
+    Pa_StopStream(stream);
+    Pa_CloseStream(stream);
+    Pa_Terminate();
+}
+
+// --- MOTOR THREAD ---
 void motor_thread_func() {
-    dynamixel::PortHandler *portHandler = dynamixel::PortHandler::getPortHandler(DEVICENAME);
+    dynamixel::PortHandler   *portHandler   = dynamixel::PortHandler::getPortHandler(DEVICENAME);
     dynamixel::PacketHandler *packetHandler = dynamixel::PacketHandler::getPacketHandler(PROTOCOL_VERSION);
-    
-    // Initialize SyncWrite Group
     dynamixel::GroupSyncWrite groupSyncWrite(portHandler, packetHandler, ADDR_MX_GOAL_POSITION, LEN_MX_GOAL_POSITION);
 
     if (!portHandler->openPort() || !portHandler->setBaudRate(BAUDRATE)) {
@@ -57,7 +169,6 @@ void motor_thread_func() {
         return;
     }
 
-    // Enable Torque for all 3 motors
     uint8_t dxl_error = 0;
     packetHandler->write1ByteTxRx(portHandler, ID_ALPHA, ADDR_MX_TORQUE_ENABLE, 1, &dxl_error);
     packetHandler->write1ByteTxRx(portHandler, ID_BETA,  ADDR_MX_TORQUE_ENABLE, 1, &dxl_error);
@@ -66,30 +177,25 @@ void motor_thread_func() {
     std::cout << "3-Axis Motor Thread Started." << std::endl;
 
     while (true) {
-        // 1. Get targets
         int p1 = target_alpha.load();
         int p2 = target_beta.load();
         int p3 = target_gamma.load();
 
-        // 2. Prepare Data (Split int into Low Byte and High Byte)
         uint8_t param_1[2] = { DXL_LOBYTE(p1), DXL_HIBYTE(p1) };
         uint8_t param_2[2] = { DXL_LOBYTE(p2), DXL_HIBYTE(p2) };
         uint8_t param_3[2] = { DXL_LOBYTE(p3), DXL_HIBYTE(p3) };
 
-        // 3. Add to SyncWrite Packet
         groupSyncWrite.clearParam();
         groupSyncWrite.addParam(ID_ALPHA, param_1);
         groupSyncWrite.addParam(ID_BETA,  param_2);
         groupSyncWrite.addParam(ID_GAMMA, param_3);
-
-        // 4. BLAST DATA (Send everything at once!)
         groupSyncWrite.txPacket();
 
-        std::this_thread::sleep_for(std::chrono::milliseconds(20)); // Update 50 times/sec
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
 }
 
-// --- HTTP SERVER ---
+// --- HTTP CLIENT HANDLER ---
 void handle_client(int client_socket) {
     char buffer[1024];
     int bytes = recv(client_socket, buffer, 1023, 0);
@@ -97,21 +203,28 @@ void handle_client(int client_socket) {
     buffer[bytes] = '\0';
     std::string request(buffer);
 
-    // --- CASE 1: 3-AXIS COMMAND ---
-    // Format: "GET /set_pose?a=512&b=512&c=512"
+    // --- CORS PREFLIGHT ---
+    if (request.find("OPTIONS") == 0) {
+        const char* resp =
+            "HTTP/1.1 204 No Content\r\n"
+            "Access-Control-Allow-Origin: *\r\n"
+            "Access-Control-Allow-Methods: GET, OPTIONS\r\n"
+            "\r\n";
+        send(client_socket, resp, (int)strlen(resp), 0);
+        close(client_socket);
+        return;
+    }
+
+    // --- CASE 1: MOTOR COMMAND ---
     if (request.find("GET /set_pose?") != std::string::npos) {
-        
-        // Parse A (Alpha)
-        size_t idx_a = request.find("a=");
-        if (idx_a != std::string::npos) target_alpha.store(std::stoi(request.substr(idx_a + 2)));
-
-        // Parse B (Beta)
-        size_t idx_b = request.find("b=");
-        if (idx_b != std::string::npos) target_beta.store(std::stoi(request.substr(idx_b + 2)));
-
-        // Parse C (Gamma)
-        size_t idx_c = request.find("c=");
-        if (idx_c != std::string::npos) target_gamma.store(std::stoi(request.substr(idx_c + 2)));
+        try {
+            size_t idx_a = request.find("a=");
+            if (idx_a != std::string::npos) target_alpha.store(std::stoi(request.substr(idx_a + 2)));
+            size_t idx_b = request.find("b=");
+            if (idx_b != std::string::npos) target_beta.store(std::stoi(request.substr(idx_b + 2)));
+            size_t idx_c = request.find("c=");
+            if (idx_c != std::string::npos) target_gamma.store(std::stoi(request.substr(idx_c + 2)));
+        } catch (...) {}
 
         const char* resp = "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\n\r\nOK";
         send(client_socket, resp, (int)strlen(resp), 0);
@@ -120,18 +233,24 @@ void handle_client(int client_socket) {
     }
 
     // --- CASE 2: CAMERA STREAMS ---
-    bool is_left = (request.find("/video_left") != std::string::npos);
+    bool is_left  = (request.find("/video_left")  != std::string::npos);
     bool is_right = (request.find("/video_right") != std::string::npos);
 
     if (is_left || is_right) {
-        const char* header = "HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=frame\r\n\r\n";
+        const char* header =
+            "HTTP/1.1 200 OK\r\n"
+            "Content-Type: multipart/x-mixed-replace; boundary=frame\r\n"
+            "Access-Control-Allow-Origin: *\r\n"
+            "Cache-Control: no-cache\r\n"
+            "\r\n";
         send(client_socket, header, (int)strlen(header), 0);
+
         std::vector<uchar> buf;
         while (true) {
             cv::Mat img;
             {
                 std::lock_guard<std::mutex> lock(mtx_frames);
-                if (is_left && !frame_left.empty()) img = frame_left.clone();
+                if (is_left  && !frame_left.empty())  img = frame_left.clone();
                 else if (is_right && !frame_right.empty()) img = frame_right.clone();
             }
             if (!img.empty()) {
@@ -146,9 +265,45 @@ void handle_client(int client_socket) {
         close(client_socket);
         return;
     }
-    
-    // Default Page
-    const char* msg = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<h1>3-Axis Robot Ready</h1>";
+
+    // --- CASE 3: RAW PCM AUDIO STREAM (Fixed White Noise) ---
+    if (request.find("/audio") != std::string::npos) {
+        const char* header =
+            "HTTP/1.1 200 OK\r\n"
+            "Content-Type: application/octet-stream\r\n"
+            "Access-Control-Allow-Origin: *\r\n"
+            "Cache-Control: no-cache\r\n"
+            "Connection: keep-alive\r\n"
+            "\r\n";
+        send(client_socket, header, (int)strlen(header), 0);
+
+        // Stream PCM chunks continuously (No WAV header needed)
+        while (true) {
+            AudioChunk chunk;
+            {
+                std::unique_lock<std::mutex> lock(mtx_audio);
+                cv_audio.wait_for(lock, std::chrono::milliseconds(500), [] {
+                    return !audio_queue.empty();
+                });
+                if (audio_queue.empty()) continue;
+                chunk = audio_queue.front();
+                audio_queue.pop_front();
+            }
+
+            const char* data = reinterpret_cast<const char*>(chunk.samples.data());
+            int dataSize     = (int)(chunk.samples.size() * sizeof(int16_t));
+            if (send(client_socket, data, dataSize, 0) < 0) break;
+        }
+
+        close(client_socket);
+        return;
+    }
+
+    // --- DEFAULT ---
+    const char* msg =
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n"
+        "<h1>3-Axis Robot Ready</h1>"
+        "<p>Endpoints: /video_left /video_right /audio /set_pose?a=&b=&c=</p>";
     send(client_socket, msg, (int)strlen(msg), 0);
     close(client_socket);
 }
@@ -161,34 +316,37 @@ void capture_loop(int cam_id, bool is_left) {
         return;
     }
     cv::Mat temp;
-    while(true) {
+    while (true) {
         cap >> temp;
-        if(!temp.empty()) {
+        if (!temp.empty()) {
             std::lock_guard<std::mutex> lock(mtx_frames);
-            if(is_left) frame_left = temp.clone();
-            else frame_right = temp.clone();
+            if (is_left) frame_left  = temp.clone();
+            else         frame_right = temp.clone();
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
 }
 
+// --- MAIN ---
 int main() {
-    WSADATA wsaData; WSAStartup(MAKEWORD(2, 2), &wsaData);
+    WSADATA wsaData;
+    WSAStartup(MAKEWORD(2, 2), &wsaData);
 
-    std::thread t1(capture_loop, CAM_ID_LEFT, true);
+    std::thread t1(capture_loop, CAM_ID_LEFT,  true);
     std::thread t2(capture_loop, CAM_ID_RIGHT, false);
     std::thread t3(motor_thread_func);
-    t1.detach(); t2.detach(); t3.detach();
+    std::thread t4(audio_capture_thread_func);
+    t1.detach(); t2.detach(); t3.detach(); t4.detach();
 
     int server_fd = (int)socket(AF_INET, SOCK_STREAM, 0);
     sockaddr_in address{};
-    address.sin_family = AF_INET;
+    address.sin_family      = AF_INET;
     address.sin_addr.s_addr = INADDR_ANY;
-    address.sin_port = htons(PORT);
-    bind(server_fd, (struct sockaddr*)&address, sizeof(address));
+    address.sin_port        = htons(PORT);
+    bind(server_fd,   (struct sockaddr*)&address, sizeof(address));
     listen(server_fd, 10);
 
-    std::cout << "3-Axis Server running on Port " << PORT << std::endl;
+    std::cout << "3-Axis + Binaural Audio Server running on Port " << PORT << std::endl;
 
     while (true) {
         int new_sock = (int)accept(server_fd, nullptr, nullptr);

@@ -3,17 +3,20 @@ project(TelepresenceRobot)
 
 set(CMAKE_CXX_STANDARD 17)
 
+# OpenCV path
+set(OpenCV_DIR "C:/OpenCV-MinGW/x64/mingw/lib")
+
 # 1. Setup Include Paths
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/include/dynamixel_sdk)
+include_directories(${CMAKE_CURRENT_SOURCE_DIR}/include)
 
 # 2. Find Packages
 find_package(OpenCV REQUIRED)
 find_package(Threads REQUIRED)
 
-# 3. Find Dynamixel Sources — FIXED: matches actual folder name
+# 3. Find Dynamixel Sources
 file(GLOB_RECURSE SDK_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/dynamixel_sdk/*.cpp")
 
-# Filter out non-Windows files
 list(FILTER SDK_SOURCES EXCLUDE REGEX "port_handler_linux.cpp")
 list(FILTER SDK_SOURCES EXCLUDE REGEX "port_handler_mac.cpp")
 list(FILTER SDK_SOURCES EXCLUDE REGEX "port_handler_arduino.cpp")
@@ -31,5 +34,6 @@ if(WIN32)
         Threads::Threads
         ws2_32
         setupapi
+        ${CMAKE_CURRENT_SOURCE_DIR}/lib/libportaudio.dll.a   # ← use DLL import lib
     )
 endif()
