@@ -3,55 +3,78 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-    <title>VR MJPEG Monitor</title>
+    <title>VR Command Center - MJPEG</title>
     <style>
-        :root { --accent: #00ff00; --bg: #000; }
-        body { background: var(--bg); margin: 0; display: flex; height: 100vh; overflow: hidden; font-family: monospace; }
+        :root { --neon-green: #00ff00; --bg-dark: #050505; --panel-bg: rgba(10, 10, 10, 0.9); }
+        body { background: var(--bg-dark); margin: 0; display: flex; height: 100vh; overflow: hidden; font-family: 'Segoe UI', 'Courier New', monospace; color: white; }
         
-        .viewport { position: relative; width: 50%; height: 100%; overflow: hidden; background: #050505; }
-        .stream { width: 100%; height: 100%; object-fit: cover; }
+        /* Viewport Configuration */
+        .viewport { position: relative; width: 50%; height: 100%; overflow: hidden; border-right: 1px solid #111; background: #000; }
+        .stream { width: 100%; height: 100%; object-fit: cover; transition: transform 0.2s ease; }
 
-        /* Performance Monitor HUD */
-        #stats-hub {
-            position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
-            display: flex; gap: 20px; background: rgba(0,0,0,0.7);
-            padding: 10px 20px; border-radius: 5px; border: 1px solid var(--accent);
-            color: var(--accent); z-index: 2000; pointer-events: none; font-size: 14px;
+        /* Performance HUD */
+        #hud {
+            position: absolute; top: 20px; left: 50%; transform: translateX(-50%);
+            display: none; gap: 30px; background: var(--panel-bg);
+            padding: 12px 25px; border-radius: 50px; border: 1px solid var(--neon-green);
+            z-index: 2000; box-shadow: 0 0 15px rgba(0, 255, 0, 0.2);
         }
-        .stat-item { display: flex; flex-direction: column; align-items: center; }
-        .stat-val { font-size: 18px; font-weight: bold; }
+        .metric { text-align: center; }
+        .metric-label { font-size: 10px; text-transform: uppercase; color: #888; display: block; }
+        .metric-value { font-size: 18px; font-weight: bold; color: var(--neon-green); }
 
+        /* Menu Overlay */
         #overlay { 
-            position: absolute; inset: 0; background: rgba(0,0,0,0.95); 
-            display: flex; flex-direction: column; align-items: center; 
-            justify-content: center; z-index: 3000; color: var(--accent);
+            position: absolute; inset: 0; background: radial-gradient(circle, #111 0%, #000 100%);
+            display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 3000;
         }
-        .panel { background: #0a0a0a; padding: 30px; border: 1px solid var(--accent); text-align: center; }
-        button { padding: 15px; margin: 10px; cursor: pointer; background: var(--accent); font-weight: bold; border: none; }
+        .panel { 
+            background: var(--panel-bg); padding: 40px; border: 1px solid #333; 
+            border-radius: 20px; text-align: center; width: 320px;
+        }
+        
+        /* UI Elements */
+        select, button { width: 100%; padding: 15px; margin: 10px 0; border-radius: 8px; font-weight: bold; cursor: pointer; border: none; }
+        button.primary { background: var(--neon-green); color: #000; text-transform: uppercase; }
+        button.secondary { background: #222; color: #fff; border: 1px solid #444; }
+        button.danger { background: #ff3333; color: #fff; position: fixed; bottom: 20px; right: 20px; width: auto; z-index: 4000; display: none; padding: 10px 20px; }
+        select { background: #111; color: var(--neon-green); border: 1px solid #444; }
+
+        /* Scanline Effect for VR Feel */
+        .scanline { position: absolute; top: 0; left: 0; width: 100%; height: 2px; background: rgba(0, 255, 0, 0.1); linear-gradient(to bottom, transparent, rgba(0,255,0,0.1) 50%, transparent); animation: scan 4s linear infinite; pointer-events: none; z-index: 10; }
+        @keyframes scan { from { top: 0; } to { top: 100%; } }
     </style>
 </head>
 <body>
 
-    <div id="stats-hub" style="display: none;">
-        <div class="stat-item"><span>FPS</span><span id="fps-val" class="stat-val">0</span></div>
-        <div class="stat-item"><span>BANDWIDTH</span><span id="bps-val" class="stat-val">0.0 Mbps</span></div>
-        <div class="stat-item"><span>LATENCY</span><span id="lat-val" class="stat-val">-- ms</span></div>
-    </div>
-
     <div id="overlay">
         <div class="panel">
-            <h2>VR TELEPRESENCE</h2>
-            <select id="resSelect" style="padding:10px; margin-bottom:10px;">
-                <option value="480">480P (Balanced)</option>
-                <option value="720">720P (High Def)</option>
-                <option value="360">360P (Low Latency)</option>
-            </select><br>
-            <button onclick="startStream()">START STREAM</button>
+            <h2 style="color: var(--neon-green); margin-top: 0;">LINK ESTABLISHED</h2>
+            <p style="font-size: 12px; color: #666;">SERVER: 172.30.152.62:2600</p>
+            
+            <label style="font-size: 11px; color: #aaa;">STREAM QUALITY</label>
+            <select id="resSelect">
+                <option value="480">480P - Balanced</option>
+                <option value="720">720P - High Def</option>
+                <option value="1080">1080P - Max Quality</option>
+                <option value="360">360P - Min Latency</option>
+            </select>
+
+            <button class="primary" onclick="connect()">Start VR Session</button>
+            <button class="secondary" onclick="connect(false)">Quick Test (No Fullscreen)</button>
         </div>
     </div>
 
-    <div class="viewport"><img id="left" class="stream"></div>
-    <div class="viewport"><img id="right" class="stream"></div>
+    <div id="hud">
+        <div class="metric"><span class="metric-label">Signal</span><span id="fps-val" class="metric-value">0</span><span style="font-size: 10px; color: var(--neon-green);"> FPS</span></div>
+        <div class="metric"><span class="metric-label">Data</span><span id="bps-val" class="metric-value">0.0</span><span style="font-size: 10px; color: var(--neon-green);"> Mbps</span></div>
+        <div class="metric"><span class="metric-label">Ping</span><span id="lat-val" class="metric-value">--</span><span style="font-size: 10px; color: var(--neon-green);"> ms</span></div>
+    </div>
+
+    <button id="btnDisconnect" class="danger" onclick="disconnect()">X DISCONNECT SESSION</button>
+
+    <div class="viewport"><div class="scanline"></div><img id="left" class="stream"></div>
+    <div class="viewport"><div class="scanline"></div><img id="right" class="stream"></div>
 
     <script>
         const IP = "172.30.152.62";
@@ -60,26 +83,45 @@
         let frameCount = 0;
         let totalBytes = 0;
         let lastTime = performance.now();
+        let monitorAbort = new AbortController();
 
-        async function startStream() {
+        function connect(goFullscreen = true) {
             const res = document.getElementById('resSelect').value;
+            const ts = Date.now();
+
+            // Reveal UI
             document.getElementById('overlay').style.display = 'none';
-            document.getElementById('stats-hub').style.display = 'flex';
-            
-            const timestamp = Date.now();
-            const leftImg = document.getElementById('left');
-            const rightImg = document.getElementById('right');
+            document.getElementById('hud').style.display = 'flex';
+            document.getElementById('btnDisconnect').style.display = 'block';
 
-            leftImg.src = `http://${IP}:${PORT}/video_left?res=${res}&t=${timestamp}`;
-            rightImg.src = `http://${IP}:${PORT}/video_right?res=${res}&t=${timestamp}`;
+            // Start Streams
+            document.getElementById('left').src = `http://${IP}:${PORT}/video_left?res=${res}&cache=${ts}`;
+            document.getElementById('right').src = `http://${IP}:${PORT}/video_right?res=${res}&cache=${ts}`;
 
-            // Initialize monitoring via a Fetch loop for the left eye to calculate data
-            monitorStream(`http://${IP}:${PORT}/video_left?res=${res}&t=${timestamp}`);
+            // Reset monitoring
+            monitorAbort = new AbortController();
+            startMonitoring(`http://${IP}:${PORT}/video_left?res=${res}&cache=${ts}`, monitorAbort.signal);
+
+            if (goFullscreen) document.documentElement.requestFullscreen().catch(() => {});
         }
 
-        async function monitorStream(url) {
+        function disconnect() {
+            // Stop stream and monitor
+            monitorAbort.abort();
+            document.getElementById('left').src = "";
+            document.getElementById('right').src = "";
+
+            // Reset UI
+            document.getElementById('overlay').style.display = 'flex';
+            document.getElementById('hud').style.display = 'none';
+            document.getElementById('btnDisconnect').style.display = 'none';
+
+            if (document.fullscreenElement) document.exitFullscreen();
+        }
+
+        async function startMonitoring(url, signal) {
             try {
-                const response = await fetch(url);
+                const response = await fetch(url, { signal });
                 const reader = response.body.getReader();
                 let lastFrameTime = performance.now();
 
@@ -88,33 +130,20 @@
                     if (done) break;
 
                     const now = performance.now();
-                    
-                    // Stats Calculation
                     frameCount++;
                     totalBytes += value.length;
 
-                    // Update UI every 1 second
                     if (now - lastTime > 1000) {
-                        const elapsedSec = (now - lastTime) / 1000;
-                        const fps = Math.round(frameCount / elapsedSec);
-                        const mbps = ((totalBytes * 8) / (1024 * 1024) / elapsedSec).toFixed(1);
-                        
-                        document.getElementById('fps-val').innerText = fps;
-                        document.getElementById('bps-val').innerText = mbps + " Mbps";
-                        
-                        // "Apparent" Latency (time between data chunks)
-                        const latency = Math.round(now - lastFrameTime);
-                        document.getElementById('lat-val').innerText = latency + " ms";
+                        const elapsed = (now - lastTime) / 1000;
+                        document.getElementById('fps-val').innerText = Math.round(frameCount / elapsed);
+                        document.getElementById('bps-val').innerText = ((totalBytes * 8) / (1024 * 1024) / elapsed).toFixed(1);
+                        document.getElementById('lat-val').innerText = Math.round(now - lastFrameTime);
 
-                        frameCount = 0;
-                        totalBytes = 0;
-                        lastTime = now;
+                        frameCount = 0; totalBytes = 0; lastTime = now;
                     }
                     lastFrameTime = now;
                 }
-            } catch (e) {
-                console.error("Monitor failed:", e);
-            }
+            } catch (e) { if (e.name !== 'AbortError') console.error("Monitor lost:", e); }
         }
     </script>
 </body>
