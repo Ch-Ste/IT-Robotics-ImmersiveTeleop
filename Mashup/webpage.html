@@ -74,11 +74,11 @@
 
     .stream-img {
         width: 100%; height: 100%;
-        object-fit: cover;
-        position: absolute; /* Allows translation offsets */
+        object-fit: contain; /* Preserves wide horizontal FOV */
+        position: absolute; 
         top: 0; left: 0;
         transform-origin: center;
-        transition: transform 0.05s ease-out;
+        transition: transform 0.05s ease-out, clip-path 0.05s ease-out;
     }
 
     /* --- ALIGNMENT HUD --- */
@@ -207,7 +207,7 @@
 
   <script>
     const PC_IP       = '172.30.150.156';
-    const PORT        = '2600';
+    const PORT        = '2600'; // Or 2609 depending on which C++ port you kept!
     const THROTTLE_MS = 50;
     let lastSentTime  = 0;
 
@@ -238,30 +238,35 @@
     let testAxis    = 'all';
 
     // ============================================================
-    // VR ALIGNMENT LOGIC (NEW)
+    // VR ALIGNMENT LOGIC (ADVANCED VALUES INJECTED)
     // ============================================================
     let alignMode = false;
-    // NOTE: Once you find perfect numbers, you can hardcode them here!
-    let offset = { lx: 0, ly: 0, rx: 0, ry: 0, zoom: 1.0 }; 
+    
+    // HARDCODED FINAL CALIBRATION
+    let offset = { lx: 45, ly: -10, lz: 0.80, lc: 0, rx: -45, ry: 0, rz: 0.80, rc: 0 }; 
 
     function applyVRTransforms() {
       const imgL = document.getElementById('img-left');
       const imgR = document.getElementById('img-right');
       
-      imgL.style.transform = `translate(${offset.lx}px, ${offset.ly}px) scale(${offset.zoom})`;
-      imgR.style.transform = `translate(${offset.rx}px, ${offset.ry}px) scale(${offset.zoom})`;
+      // Apply independent translation, zoom, and crop
+      imgL.style.transform = `translate(${offset.lx}px, ${offset.ly}px) scale(${offset.lz})`;
+      imgL.style.clipPath = `inset(${offset.lc}%)`;
 
+      imgR.style.transform = `translate(${offset.rx}px, ${offset.ry}px) scale(${offset.rz})`;
+      imgR.style.clipPath = `inset(${offset.rc}%)`;
+
+      // Update HUD
       document.getElementById('l-x').innerText = offset.lx;
       document.getElementById('l-y').innerText = offset.ly;
       document.getElementById('r-x').innerText = offset.rx;
       document.getElementById('r-y').innerText = offset.ry;
-      document.getElementById('z-val').innerText = offset.zoom.toFixed(2);
+      document.getElementById('z-val').innerText = offset.lz.toFixed(2);
     }
 
     window.addEventListener('keydown', (e) => {
       if (currentMode !== 'vr') return;
 
-      // Toggle Alignment mode on/off with 'C'
       if (e.key.toLowerCase() === 'c') {
         alignMode = !alignMode;
         document.getElementById('align-hud').style.display = alignMode ? 'block' : 'none';
@@ -269,23 +274,26 @@
 
       if (!alignMode) return;
 
-      const step = 5; // Pixels to shift per press
+      const step = 5; 
       switch(e.key) {
-        // Left Eye
         case 'w': offset.ly -= step; break;
         case 's': offset.ly += step; break;
         case 'a': offset.lx -= step; break;
         case 'd': offset.lx += step; break;
         
-        // Right Eye
         case 'ArrowUp':   offset.ry -= step; break;
         case 'ArrowDown': offset.ry += step; break;
         case 'ArrowLeft': offset.rx -= step; break;
         case 'ArrowRight':offset.rx += step; break;
 
-        // Zoom (Fixes black borders if you shift too far)
-        case '+': case '=': offset.zoom += 0.05; break;
-        case '-': case '_': Math.max(0.5, offset.zoom -= 0.05); break;
+        // Synchronized Zoom Adjustments
+        case '+': case '=': 
+          offset.lz += 0.05; offset.rz += 0.05; 
+          break;
+        case '-': case '_': 
+          offset.lz = Math.max(0.1, offset.lz - 0.05); 
+          offset.rz = Math.max(0.1, offset.rz - 0.05); 
+          break;
       }
       applyVRTransforms();
     });
