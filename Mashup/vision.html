@@ -2,7 +2,7 @@
 <html>
 <head>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>VR Vision</title>
+  <title>VR Vision - Advanced Calibration</title>
   <style>
     body { font-family: sans-serif; margin: 0; background: black; color: white; overflow: hidden; touch-action: none; }
 
@@ -17,7 +17,7 @@
     }
     .stream-img {
         width: 100%; height: 100%; object-fit: contain; position: absolute; top: 0; left: 0;
-        transform-origin: center; transition: transform 0.05s ease-out;
+        transform-origin: center; transition: transform 0.05s ease-out, clip-path 0.05s ease-out;
     }
 
     /* COMPACT MOBILE CONTROLS */
@@ -25,23 +25,28 @@
       position: fixed; top: 10px; left: 50%; transform: translateX(-50%);
       display: flex; gap: 10px; z-index: 2000;
     }
-    .top-btn { background: #28a745; color: white; border: none; padding: 8px 15px; font-size: 14px; border-radius: 5px; cursor: pointer; }
+    .top-btn { background: #28a745; color: white; border: none; padding: 8px 15px; font-size: 14px; border-radius: 5px; cursor: pointer; font-weight: bold;}
     .top-btn.info { background: #007bff; }
 
     #control-panel {
-      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
-      background: rgba(20, 20, 20, 0.85); padding: 10px 15px; border-radius: 10px;
-      z-index: 1000; display: flex; gap: 30px; border: 1px solid #444; text-align: center;
+      position: fixed; bottom: 15px; left: 50%; transform: translateX(-50%);
+      background: rgba(20, 20, 20, 0.9); padding: 15px; border-radius: 10px;
+      z-index: 1000; display: flex; gap: 20px; border: 1px solid #444; text-align: center;
     }
-    .control-group h3 { margin: 0 0 5px 0; font-size: 12px; color: #aaa; text-transform: uppercase; }
-    .btn-row { display: flex; justify-content: center; gap: 5px; margin-bottom: 5px; }
+    
+    .control-group { display: flex; flex-direction: column; gap: 8px; }
+    .control-group h3 { margin: 0 0 5px 0; font-size: 13px; color: #aaa; text-transform: uppercase; border-bottom: 1px solid #444; padding-bottom: 5px;}
+    
+    .dpad-row { display: flex; justify-content: center; gap: 5px; }
+    .tool-row { display: flex; justify-content: space-between; align-items: center; background: #333; border-radius: 5px; padding: 2px;}
+    .tool-label { font-size: 11px; color: #ddd; padding: 0 5px; width: 35px; text-align: left;}
     
     button.pad-btn {
-      background: #444; color: white; border: none; padding: 10px;
+      background: #555; color: white; border: none; padding: 8px;
       font-size: 14px; border-radius: 5px; min-width: 35px; cursor: pointer;
     }
     button.pad-btn:active { background: #007bff; }
-    .zoom-col { display: flex; flex-direction: column; gap: 5px; justify-content: center; border-left: 1px solid #555; padding-left: 15px;}
+    button.tool-btn { background: transparent; padding: 6px 12px; font-size: 14px; min-width: auto;}
   </style>
 </head>
 <body>
@@ -52,30 +57,47 @@
   </div>
 
   <div id="control-panel">
+    
     <div class="control-group">
       <h3>Left Eye</h3>
-      <div class="btn-row"><button class="pad-btn" onclick="adj('ly', -5)">▲</button></div>
-      <div class="btn-row">
+      <div class="dpad-row"><button class="pad-btn" onclick="adj('ly', -5)">▲</button></div>
+      <div class="dpad-row" style="margin-bottom: 5px;">
         <button class="pad-btn" onclick="adj('lx', -5)">◀</button>
         <button class="pad-btn" onclick="adj('ly', 5)">▼</button>
         <button class="pad-btn" onclick="adj('lx', 5)">▶</button>
+      </div>
+      <div class="tool-row">
+        <span class="tool-label">ZOOM</span>
+        <button class="pad-btn tool-btn" onclick="adj('lz', -0.05)">➖</button>
+        <button class="pad-btn tool-btn" onclick="adj('lz', 0.05)">➕</button>
+      </div>
+      <div class="tool-row">
+        <span class="tool-label">CROP</span>
+        <button class="pad-btn tool-btn" onclick="adj('lc', -1)">➖</button>
+        <button class="pad-btn tool-btn" onclick="adj('lc', 1)">➕</button>
       </div>
     </div>
 
     <div class="control-group">
       <h3>Right Eye</h3>
-      <div class="btn-row"><button class="pad-btn" onclick="adj('ry', -5)">▲</button></div>
-      <div class="btn-row">
+      <div class="dpad-row"><button class="pad-btn" onclick="adj('ry', -5)">▲</button></div>
+      <div class="dpad-row" style="margin-bottom: 5px;">
         <button class="pad-btn" onclick="adj('rx', -5)">◀</button>
         <button class="pad-btn" onclick="adj('ry', 5)">▼</button>
         <button class="pad-btn" onclick="adj('rx', 5)">▶</button>
       </div>
+      <div class="tool-row">
+        <span class="tool-label">ZOOM</span>
+        <button class="pad-btn tool-btn" onclick="adj('rz', -0.05)">➖</button>
+        <button class="pad-btn tool-btn" onclick="adj('rz', 0.05)">➕</button>
+      </div>
+      <div class="tool-row">
+        <span class="tool-label">CROP</span>
+        <button class="pad-btn tool-btn" onclick="adj('rc', -1)">➖</button>
+        <button class="pad-btn tool-btn" onclick="adj('rc', 1)">➕</button>
+      </div>
     </div>
 
-    <div class="zoom-col">
-      <button class="pad-btn" onclick="adj('zoom', 0.05)">➕</button>
-      <button class="pad-btn" onclick="adj('zoom', -0.05)">➖</button>
-    </div>
   </div>
 
   <div id="vr-container">
@@ -86,17 +108,34 @@
   <script>
     // ----------------------------------------------------------------
     // HARDCODE YOUR FINAL NUMBERS HERE ONCE YOU FIND THEM!
+    // lz/rz = zoom | lc/rc = crop percentage
     // ----------------------------------------------------------------
-    let offset = { lx: 0, ly: 0, rx: 0, ry: 0, zoom: 1.0 }; 
+    let offset = { lx: 0, ly: 0, lz: 1.0, lc: 0, rx: 0, ry: 0, rz: 1.0, rc: 0 }; 
 
     function applyVR() {
-      document.getElementById('img-left').style.transform = `translate(${offset.lx}px, ${offset.ly}px) scale(${offset.zoom})`;
-      document.getElementById('img-right').style.transform = `translate(${offset.rx}px, ${offset.ry}px) scale(${offset.zoom})`;
+      const imgL = document.getElementById('img-left');
+      const imgR = document.getElementById('img-right');
+
+      // Apply Left Eye (Translation, Scale, and Crop)
+      imgL.style.transform = `translate(${offset.lx}px, ${offset.ly}px) scale(${offset.lz})`;
+      imgL.style.clipPath = `inset(${offset.lc}%)`;
+
+      // Apply Right Eye (Translation, Scale, and Crop)
+      imgR.style.transform = `translate(${offset.rx}px, ${offset.ry}px) scale(${offset.rz})`;
+      imgR.style.clipPath = `inset(${offset.rc}%)`;
     }
 
-    function adj(axis, amount) {
-      if (axis === 'zoom') offset.zoom = Math.max(0.1, offset.zoom + amount);
-      else offset[axis] += amount;
+    function adj(prop, amount) {
+      if (prop === 'lz' || prop === 'rz') {
+        // Prevent zooming out past 10%
+        offset[prop] = Math.max(0.1, offset[prop] + amount); 
+      } else if (prop === 'lc' || prop === 'rc') {
+        // Prevent negative cropping, and max out at 40% so you don't delete the whole image
+        offset[prop] = Math.max(0, Math.min(40, offset[prop] + amount)); 
+      } else {
+        // Standard X/Y shifting
+        offset[prop] += amount;
+      }
       applyVR();
     }
 
@@ -111,7 +150,7 @@
     }
 
     function showValues() {
-      alert(`Copy these into the code:\nlx: ${offset.lx}, ly: ${offset.ly}\nrx: ${offset.rx}, ry: ${offset.ry}\nzoom: ${offset.zoom.toFixed(2)}`);
+      alert(`Copy these into the code:\n\nLEFT EYE:\nlx: ${offset.lx}, ly: ${offset.ly}\nzoom: ${offset.lz.toFixed(2)}, crop: ${offset.lc}%\n\nRIGHT EYE:\nrx: ${offset.rx}, ry: ${offset.ry}\nzoom: ${offset.rz.toFixed(2)}, crop: ${offset.rc}%`);
     }
 
     applyVR(); // Run on load
