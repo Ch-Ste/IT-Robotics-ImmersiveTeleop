@@ -203,6 +203,8 @@ int main() {
 
 // --- 3-AXIS ROBOT SERVER ---
 
+/* ====================CHARLEEEES===============================
+
 #if defined(_WIN32) || defined(_WIN64)
   #include <winsock2.h>
   #include <ws2tcpip.h>
@@ -415,7 +417,7 @@ void handle_client(int client_socket) {
                 std::string t_str = request.substr(idx_t + 2, end_idx - (idx_t + 2));
                 client_timestamp = std::stoll(t_str);
             }
-        } catch (...) { /* ignore malformed requests */ }
+        } catch (...) { }
 
         // LOGGING & LATENCY CALCULATION
         if (updated) {
@@ -588,5 +590,304 @@ int main() {
     #if defined(_WIN32) || defined(_WIN64)
         WSACleanup();
     #endif
+    return 0;
+}*/
+
+// --- 3-AXIS ROBOT SERVER WITH LIVE PLOT ---
+
+#if defined(_WIN32) || defined(_WIN64)
+  #include <winsock2.h>
+  #include <ws2tcpip.h>
+  #include <windows.h>
+  #pragma comment(lib, "ws2_32.lib")
+  #define close closesocket
+#endif
+
+#include <opencv2/opencv.hpp>
+#include <iostream>
+#include <thread>
+#include <mutex>
+#include <atomic>
+#include <vector>
+#include <cstring>
+#include "dynamixel_sdk.h"
+
+// --- CONFIGURATION ---
+#define PORT 2609
+#define CAM_ID_LEFT 1
+#define CAM_ID_RIGHT 0
+
+// Motor IDs
+#define ID_ALPHA 1  // Pan
+#define ID_BETA  2  // Tilt
+#define ID_GAMMA 3  // Roll
+
+#define BAUDRATE 1000000
+#define DEVICENAME "COM8"
+#define PROTOCOL_VERSION 1.0
+
+// AX-12A addresses
+#define ADDR_MX_TORQUE_ENABLE     24
+#define ADDR_MX_GOAL_POSITION     30
+#define LEN_MX_GOAL_POSITION      2
+#define ADDR_MX_PRESENT_POSITION  36
+
+// --- GLOBALS ---
+cv::Mat frame_left, frame_right;
+std::mutex mtx_frames;
+
+std::atomic<int> target_alpha(512);
+std::atomic<int> target_beta(512);
+std::atomic<int> target_gamma(512);
+
+// sample buffer for plotting
+struct Sample {
+    float a_cmd, a_act;
+    float b_cmd, b_act;
+    float g_cmd, g_act;
+};
+
+std::mutex mtx_samples;
+std::vector<Sample> samples;
+const int MAX_SAMPLES = 300; // last N points
+
+// --- MOTOR THREAD ---
+void motor_thread_func() {
+    dynamixel::PortHandler *portHandler = dynamixel::PortHandler::getPortHandler(DEVICENAME);
+    dynamixel::PacketHandler *packetHandler = dynamixel::PacketHandler::getPacketHandler(PROTOCOL_VERSION);
+
+    dynamixel::GroupSyncWrite groupSyncWrite(portHandler, packetHandler,
+                                             ADDR_MX_GOAL_POSITION, LEN_MX_GOAL_POSITION);
+
+    if (!portHandler->openPort() || !portHandler->setBaudRate(BAUDRATE)) {
+        std::cerr << "MOTOR ERROR: Could not open " << DEVICENAME << std::endl;
+        return;
+    }
+
+    uint8_t dxl_error = 0;
+    packetHandler->write1ByteTxRx(portHandler, ID_ALPHA, ADDR_MX_TORQUE_ENABLE, 1, &dxl_error);
+    packetHandler->write1ByteTxRx(portHandler, ID_BETA,  ADDR_MX_TORQUE_ENABLE, 1, &dxl_error);
+    packetHandler->write1ByteTxRx(portHandler, ID_GAMMA, ADDR_MX_TORQUE_ENABLE, 1, &dxl_error);
+
+    std::cout << "3-Axis Motor Thread Started." << std::endl;
+
+    while (true) {
+        int p1 = target_alpha.load();
+        int p2 = target_beta.load();
+        int p3 = target_gamma.load();
+
+        uint8_t param_1[2] = { DXL_LOBYTE(p1), DXL_HIBYTE(p1) };
+        uint8_t param_2[2] = { DXL_LOBYTE(p2), DXL_HIBYTE(p2) };
+        uint8_t param_3[2] = { DXL_LOBYTE(p3), DXL_HIBYTE(p3) };
+
+        groupSyncWrite.clearParam();
+        groupSyncWrite.addParam(ID_ALPHA, param_1);
+        groupSyncWrite.addParam(ID_BETA,  param_2);
+        groupSyncWrite.addParam(ID_GAMMA, param_3);
+        groupSyncWrite.txPacket();
+
+        int present_alpha = 0, present_beta = 0, present_gamma = 0;
+
+        packetHandler->read2ByteTxRx(portHandler, ID_ALPHA,
+                                     ADDR_MX_PRESENT_POSITION, (uint16_t*)&present_alpha, &dxl_error);
+        packetHandler->read2ByteTxRx(portHandler, ID_BETA,
+                                     ADDR_MX_PRESENT_POSITION, (uint16_t*)&present_beta, &dxl_error);
+        packetHandler->read2ByteTxRx(portHandler, ID_GAMMA,
+                                     ADDR_MX_PRESENT_POSITION, (uint16_t*)&present_gamma, &dxl_error);
+
+        float a_cmd = p1 * 300.0f / 1023.0f;
+        float b_cmd = p2 * 300.0f / 1023.0f;
+        float g_cmd = p3 * 300.0f / 1023.0f;
+
+        float a_act = present_alpha * 300.0f / 1023.0f;
+        float b_act = present_beta  * 300.0f / 1023.0f;
+        float g_act = present_gamma * 300.0f / 1023.0f;
+
+        std::cout << "[MOTOR] CMD("
+                  << a_cmd << ", " << b_cmd << ", " << g_cmd
+                  << ")  |  ACT("
+                  << a_act << ", " << b_act << ", " << g_act << ")\n";
+
+        {
+            std::lock_guard<std::mutex> lock(mtx_samples);
+            samples.push_back({a_cmd, a_act, b_cmd, b_act, g_cmd, g_act});
+            if ((int)samples.size() > MAX_SAMPLES)
+                samples.erase(samples.begin(), samples.begin() + (samples.size() - MAX_SAMPLES));
+        }
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(20)); // 50 Hz
+    }
+}
+
+// --- PLOT THREAD (OpenCV window) ---
+void plot_thread_func() {
+    const int W = 800;
+    const int H = 600;
+
+    while (true) {
+        cv::Mat img(H, W, CV_8UC3, cv::Scalar(0, 0, 0));
+
+        std::vector<Sample> local;
+        {
+            std::lock_guard<std::mutex> lock(mtx_samples);
+            local = samples;
+        }
+
+        if (local.size() >= 2) {
+            auto draw_curve = [&](int y_offset, cv::Scalar col_cmd, cv::Scalar col_act,
+                                  float Sample::*cmd, float Sample::*act) {
+                int n = (int)local.size();
+                for (int i = 1; i < n; ++i) {
+                    float v0c = local[i-1].*cmd;
+                    float v1c = local[i].*cmd;
+                    float v0a = local[i-1].*act;
+                    float v1a = local[i].*act;
+
+                    auto map_y = [&](float deg) {
+                        // map 0..300 deg to 0..(H/3 - 20)
+                        float norm = std::max(0.f, std::min(300.f, deg)) / 300.0f;
+                        return y_offset + (int)((H/3 - 20) * (1.0f - norm));
+                    };
+
+                    int x0 = (i-1) * W / MAX_SAMPLES;
+                    int x1 = i * W / MAX_SAMPLES;
+
+                    cv::line(img, cv::Point(x0, map_y(v0c)), cv::Point(x1, map_y(v1c)), col_cmd, 1);
+                    cv::line(img, cv::Point(x0, map_y(v0a)), cv::Point(x1, map_y(v1a)), col_act, 1);
+                }
+            };
+
+            draw_curve(10,              cv::Scalar(0,255,0),   cv::Scalar(0,0,255),   &Sample::a_cmd, &Sample::a_act);
+            draw_curve(H/3 + 10,        cv::Scalar(0,255,0),   cv::Scalar(0,0,255),   &Sample::b_cmd, &Sample::b_act);
+            draw_curve(2*H/3 + 10,      cv::Scalar(0,255,0),   cv::Scalar(0,0,255),   &Sample::g_cmd, &Sample::g_act);
+
+            cv::putText(img, "ALPHA (Pan)",  cv::Point(10, 20),          cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(255,255,255), 1);
+            cv::putText(img, "BETA (Tilt)",  cv::Point(10, H/3 + 20),    cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(255,255,255), 1);
+            cv::putText(img, "GAMMA (Roll)", cv::Point(10, 2*H/3 + 20),  cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(255,255,255), 1);
+            cv::putText(img, "Green = Commanded, Red = Actual", cv::Point(400, 20),
+                        cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(255,255,255), 1);
+        }
+
+        cv::imshow("Motor Tracking", img);
+        if (cv::waitKey(20) == 27) { // ESC to close plot window
+            // optional: break if you want to stop plotting
+        }
+    }
+}
+
+// --- HTTP SERVER ---
+void handle_client(int client_socket) {
+    char buffer[1024];
+    int bytes = recv(client_socket, buffer, 1023, 0);
+    if (bytes <= 0) { close(client_socket); return; }
+    buffer[bytes] = '\0';
+    std::string request(buffer);
+
+    if (request.find("GET /set_pose?") != std::string::npos) {
+        size_t idx_a = request.find("a=");
+        if (idx_a != std::string::npos)
+            target_alpha.store(std::stoi(request.substr(idx_a + 2)));
+
+        size_t idx_b = request.find("b=");
+        if (idx_b != std::string::npos)
+            target_beta.store(std::stoi(request.substr(idx_b + 2)));
+
+        size_t idx_c = request.find("c=");
+        if (idx_c != std::string::npos)
+            target_gamma.store(std::stoi(request.substr(idx_c + 2)));
+
+        const char* resp = "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\n\r\nOK";
+        send(client_socket, resp, (int)strlen(resp), 0);
+        close(client_socket);
+        return;
+    }
+
+    bool is_left  = (request.find("/video_left")  != std::string::npos);
+    bool is_right = (request.find("/video_right") != std::string::npos);
+
+    if (is_left || is_right) {
+        const char* header =
+            "HTTP/1.1 200 OK\r\n"
+            "Content-Type: multipart/x-mixed-replace; boundary=frame\r\n\r\n";
+        send(client_socket, header, (int)strlen(header), 0);
+
+        std::vector<uchar> buf;
+        while (true) {
+            cv::Mat img;
+            {
+                std::lock_guard<std::mutex> lock(mtx_frames);
+                if (is_left && !frame_left.empty())        img = frame_left.clone();
+                else if (is_right && !frame_right.empty()) img = frame_right.clone();
+            }
+            if (!img.empty()) {
+                cv::imencode(".jpg", img, buf);
+                std::string boundary =
+                    "--frame\r\nContent-Type: image/jpeg\r\n\r\n";
+                if (send(client_socket, boundary.c_str(), (int)boundary.size(), 0) < 0) break;
+                if (send(client_socket, (char*)buf.data(), (int)buf.size(), 0) < 0) break;
+                if (send(client_socket, "\r\n", 2, 0) < 0) break;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(33));
+        }
+        close(client_socket);
+        return;
+    }
+
+    const char* msg =
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n"
+        "<h1>3-Axis Robot Ready</h1>";
+    send(client_socket, msg, (int)strlen(msg), 0);
+    close(client_socket);
+}
+
+// --- CAMERA CAPTURE ---
+void capture_loop(int cam_id, bool is_left) {
+    cv::VideoCapture cap(cam_id);
+    if (!cap.isOpened()) {
+        std::cerr << "CAMERA ERROR: Could not open camera " << cam_id << std::endl;
+        return;
+    }
+    cv::Mat temp;
+    while (true) {
+        cap >> temp;
+        if (!temp.empty()) {
+            std::lock_guard<std::mutex> lock(mtx_frames);
+            if (is_left) frame_left = temp.clone();
+            else         frame_right = temp.clone();
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+}
+
+int main() {
+    WSADATA wsaData;
+    WSAStartup(MAKEWORD(2, 2), &wsaData);
+
+    std::thread t1(capture_loop, CAM_ID_LEFT, true);
+    std::thread t2(capture_loop, CAM_ID_RIGHT, false);
+    std::thread t3(motor_thread_func);
+    std::thread t4(plot_thread_func);
+
+    t1.detach();
+    t2.detach();
+    t3.detach();
+    t4.detach();
+
+    int server_fd = (int)socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = INADDR_ANY;
+    address.sin_port = htons(PORT);
+    bind(server_fd, (struct sockaddr*)&address, sizeof(address));
+    listen(server_fd, 10);
+
+    std::cout << "3-Axis Server running on Port " << PORT << std::endl;
+
+    while (true) {
+        int new_sock = (int)accept(server_fd, nullptr, nullptr);
+        if (new_sock > 0) std::thread(handle_client, new_sock).detach();
+    }
+
+    WSACleanup();
     return 0;
 }
