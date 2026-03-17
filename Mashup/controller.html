@@ -27,15 +27,20 @@
 
   <script>
     let offset = { lx: 0, ly: 0, rx: 0, ry: 0, zoom: 1.0, crop: 0 };
+    const SERVER_URL = 'http://172.30.150.156:2609';
 
     function sendToServer() {
-      // Update UI
-      document.getElementById('l-x').innerText = offset.lx; document.getElementById('l-y').innerText = offset.ly;
-      document.getElementById('r-x').innerText = offset.rx; document.getElementById('r-y').innerText = offset.ry;
-      document.getElementById('z-val').innerText = offset.zoom.toFixed(2); document.getElementById('c-val').innerText = offset.crop;
+      // Update the PC screen numbers
+      document.getElementById('l-x').innerText = offset.lx; 
+      document.getElementById('l-y').innerText = offset.ly;
+      document.getElementById('r-x').innerText = offset.rx; 
+      document.getElementById('r-y').innerText = offset.ry;
+      document.getElementById('z-val').innerText = offset.zoom.toFixed(2); 
+      document.getElementById('c-val').innerText = offset.crop;
       
-      // Send to C++ server
-      fetch(`http://172.30.150.156:2609/set_vision?lx=${offset.lx}&ly=${offset.ly}&rx=${offset.rx}&ry=${offset.ry}&z=${offset.zoom}&c=${offset.crop}`);
+      // Send the new numbers to the C++ server in real-time
+      fetch(`${SERVER_URL}/set_vision?lx=${offset.lx}&ly=${offset.ly}&rx=${offset.rx}&ry=${offset.ry}&z=${offset.zoom}&c=${offset.crop}`)
+        .catch(err => console.error("Network error sending data:", err));
     }
 
     window.addEventListener('keydown', (e) => {
@@ -64,10 +69,11 @@
       const code = `let hardcoded_offset = { lx: ${offset.lx}, ly: ${offset.ly}, rx: ${offset.rx}, ry: ${offset.ry}, zoom: ${offset.zoom.toFixed(2)}, crop: ${offset.crop} };`;
       const out = document.getElementById('output');
       out.style.display = 'block';
-      out.innerText = "COPY THIS INTO YOUR FINAL CODE:\n\n" + code;
+      out.innerText = "COPY THIS INTO YOUR FINAL CODE WHEN YOU ARE DONE:\n\n" + code;
     }
 
-    sendToServer(); // Send zeros on load
+    // Send zeros immediately when the page loads
+    sendToServer(); 
   </script>
 </body>
 </html>
