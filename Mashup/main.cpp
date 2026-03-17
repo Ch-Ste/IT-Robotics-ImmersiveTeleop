@@ -1,4 +1,4 @@
-// --- 3-AXIS ROBOT SERVER ---
+/*// --- 3-AXIS ROBOT SERVER ---
 
 #if defined(_WIN32) || defined(_WIN64)
   #include <winsock2.h>
@@ -196,5 +196,397 @@ int main() {
     }
 
     WSACleanup();
+    return 0;
+}*/
+
+// --- 3-AXIS ROBOT SERVER WITH VISION CONTROL ---
+
+// --- 3-AXIS ROBOT SERVER ---
+
+#if defined(_WIN32) || defined(_WIN64)
+  #include <winsock2.h>
+  #include <ws2tcpip.h>
+  #include <windows.h>
+  #pragma comment(lib, "ws2_32.lib")
+  #define CLOSE_SOCKET closesocket  // FIXED: Safer macro
+#else
+  // macOS / Linux POSIX socket headers
+  #include <sys/socket.h>   
+  #include <netinet/in.h>  
+  #include <arpa/inet.h>    
+  #include <unistd.h>       
+  #define CLOSE_SOCKET close        // FIXED: Safer macro
+#endif
+
+#include <opencv2/opencv.hpp>
+#include <iostream>
+#include <thread>
+#include <mutex>
+#include <atomic>
+#include <cstring>
+#include <string>
+#include <cstdio>
+#include <vector>
+#include <deque>
+#include <condition_variable>
+#include <csignal>
+#include <fstream>
+#include <chrono>
+#include "dynamixel_sdk.h"
+
+// --- CONFIGURATION ---
+#define PORT 2609
+#define CAM_ID_LEFT 1
+#define CAM_ID_RIGHT 0
+
+// Motor IDs (Must match what you set in Wizard!)
+#define ID_ALPHA 1  // Pan (Left/Right)
+#define ID_BETA  2  // Tilt (Up/Down)
+#define ID_GAMMA 3  // Roll (Head Tilt)
+
+#define BAUDRATE 1000000
+#define DEVICENAME "COM8"  // RESTORED TO COM8 FOR WINDOWS
+#define PROTOCOL_VERSION 1.0
+
+// Memory Addresses for AX-12A
+#define ADDR_MX_TORQUE_ENABLE 24
+#define ADDR_MX_GOAL_POSITION 30
+#define LEN_MX_GOAL_POSITION  2   // 2 bytes for position
+
+
+// --- SERVER & LOGGING GLOBALS ---
+std::atomic<bool> server_running(true);
+int global_server_fd = -1;              
+
+struct PositionLog {
+    long long timestamp_ms; // Server-side receive time
+    long long latency_ms;   // Time in flight (Server time - Client time)
+    int alpha;
+    int beta;
+    int gamma;
+};
+
+std::deque<PositionLog>  log_queue;
+std::mutex               mtx_log;
+std::condition_variable  cv_log;
+std::atomic<bool>        log_running(true);
+
+
+// --- VISION & MOTOR GLOBALS ---
+cv::Mat frame_left, frame_right;
+std::mutex mtx_frames;
+
+std::atomic<int> target_alpha(512);
+std::atomic<int> target_beta(512);
+std::atomic<int> target_gamma(512);
+
+std::atomic<int> v_lx(0);
+std::atomic<int> v_ly(0);
+std::atomic<int> v_rx(0);
+std::atomic<int> v_ry(0);
+std::atomic<int> v_crop(0);
+std::atomic<float> v_zoom(1.0f);
+
+
+// --- SIGNAL HANDLER (For Cmd+C Graceful Shutdown) ---
+void handle_sigint(int sig) {
+    std::cout << "\n[INFO] Caught signal " << sig << " (Cmd+C). Shutting down gracefully..." << std::endl;
+    server_running.store(false);
+    
+    // Wake up the logging thread to flush remaining data
+    log_running.store(false);
+    cv_log.notify_all();
+    
+    // Interrupt the blocking accept() call in main()
+    if (global_server_fd != -1) {
+        CLOSE_SOCKET(global_server_fd); // FIXED
+    }
+}
+
+// --- LOGGING THREAD ---
+void logging_thread_func() {
+    std::ofstream log_file("positions_log.csv", std::ios::app);
+    if (!log_file.is_open()) {
+        std::cerr << "LOG ERROR: Could not open positions_log.csv" << std::endl;
+        return;
+    }
+    
+    // Write CSV header if the file is new
+    log_file.seekp(0, std::ios::end);
+    if (log_file.tellp() == 0) {
+        log_file << "timestamp_ms,latency_ms,alpha,beta,gamma\n";
+    }
+
+    while (log_running.load() || !log_queue.empty()) {
+        PositionLog entry;
+        bool has_data = false;
+
+        {
+            std::unique_lock<std::mutex> lock(mtx_log);
+            cv_log.wait_for(lock, std::chrono::milliseconds(500), [] {
+                return !log_queue.empty() || !log_running.load();
+            });
+
+            if (!log_queue.empty()) {
+                entry = log_queue.front();
+                log_queue.pop_front();
+                has_data = true;
+            }
+        }
+
+        if (has_data) {
+            log_file << entry.timestamp_ms << ","
+                     << entry.latency_ms << ","
+                     << entry.alpha << ","
+                     << entry.beta << ","
+                     << entry.gamma << "\n";
+            log_file.flush();
+        }
+    }
+    log_file.close(); // THIS NOW WORKS PERFECTLY
+}
+
+
+// --- MOTOR THREAD ---
+void motor_thread_func() {
+    dynamixel::PortHandler *portHandler = dynamixel::PortHandler::getPortHandler(DEVICENAME);
+    dynamixel::PacketHandler *packetHandler = dynamixel::PacketHandler::getPacketHandler(PROTOCOL_VERSION);
+    
+    dynamixel::GroupSyncWrite groupSyncWrite(portHandler, packetHandler, ADDR_MX_GOAL_POSITION, LEN_MX_GOAL_POSITION);
+
+    if (!portHandler->openPort() || !portHandler->setBaudRate(BAUDRATE)) {
+        std::cerr << "MOTOR ERROR: Could not open " << DEVICENAME << std::endl;
+        return;
+    }
+
+    uint8_t dxl_error = 0;
+    packetHandler->write1ByteTxRx(portHandler, ID_ALPHA, ADDR_MX_TORQUE_ENABLE, 1, &dxl_error);
+    packetHandler->write1ByteTxRx(portHandler, ID_BETA,  ADDR_MX_TORQUE_ENABLE, 1, &dxl_error);
+    packetHandler->write1ByteTxRx(portHandler, ID_GAMMA, ADDR_MX_TORQUE_ENABLE, 1, &dxl_error);
+
+    std::cout << "3-Axis Motor Thread Started." << std::endl;
+
+    // Graceful Shutdown loop
+    while (server_running.load()) {
+        int p1 = target_alpha.load();
+        int p2 = target_beta.load();
+        int p3 = target_gamma.load();
+
+        uint8_t param_1[2] = { DXL_LOBYTE(p1), DXL_HIBYTE(p1) };
+        uint8_t param_2[2] = { DXL_LOBYTE(p2), DXL_HIBYTE(p2) };
+        uint8_t param_3[2] = { DXL_LOBYTE(p3), DXL_HIBYTE(p3) };
+
+        groupSyncWrite.clearParam();
+        groupSyncWrite.addParam(ID_ALPHA, param_1);
+        groupSyncWrite.addParam(ID_BETA,  param_2);
+        groupSyncWrite.addParam(ID_GAMMA, param_3);
+        groupSyncWrite.txPacket();
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+}
+
+// --- HTTP SERVER ---
+void handle_client(int client_socket) {
+    char buffer[1024];
+    int bytes = recv(client_socket, buffer, 1023, 0);
+    if (bytes <= 0) { CLOSE_SOCKET(client_socket); return; } // FIXED
+    buffer[bytes] = '\0';
+    std::string request(buffer);
+
+    // --- CASE 1: 3-AXIS MOTOR COMMAND ---
+    if (request.find("GET /set_pose?") != std::string::npos) {
+        bool updated = false;
+        long long client_timestamp = 0;
+
+        try {
+            size_t idx_a = request.find("a=");
+            if (idx_a != std::string::npos) { target_alpha.store(std::stoi(request.substr(idx_a + 2))); updated = true; }
+
+            size_t idx_b = request.find("b=");
+            if (idx_b != std::string::npos) { target_beta.store(std::stoi(request.substr(idx_b + 2))); updated = true; }
+
+            size_t idx_c = request.find("c=");
+            if (idx_c != std::string::npos) { target_gamma.store(std::stoi(request.substr(idx_c + 2))); updated = true; }
+
+            size_t idx_t = request.find("t=");
+            if (idx_t != std::string::npos) {
+                size_t end_idx = request.find_first_of(" &", idx_t);
+                std::string t_str = request.substr(idx_t + 2, end_idx - (idx_t + 2));
+                client_timestamp = std::stoll(t_str);
+            }
+        } catch (...) { /* ignore malformed requests */ }
+
+        // LOGGING & LATENCY CALCULATION
+        if (updated) {
+            auto now = std::chrono::system_clock::now();
+            auto duration = now.time_since_epoch();
+            long long server_ms = std::chrono::duration_cast<std::chrono::milliseconds>(duration).count();
+            
+            long long calculated_latency = (client_timestamp > 0) ? (server_ms - client_timestamp) : 0;
+
+            PositionLog new_log = {
+                server_ms, calculated_latency,
+                target_alpha.load(), target_beta.load(), target_gamma.load()
+            };
+
+            {
+                std::lock_guard<std::mutex> lock(mtx_log);
+                log_queue.push_back(new_log);
+            }
+            cv_log.notify_one();
+        }
+
+        const char* resp = "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\n\r\nOK";
+        send(client_socket, resp, (int)strlen(resp), 0);
+        CLOSE_SOCKET(client_socket); // FIXED
+        return;
+    }
+
+    // --- CASE 2: SET VISION DATA ---
+    if (request.find("GET /set_vision?") != std::string::npos) {
+        size_t q_pos = request.find('?');
+        size_t space_pos = request.find(' ', q_pos);
+        if (q_pos != std::string::npos && space_pos != std::string::npos) {
+            std::string params = request.substr(q_pos + 1, space_pos - q_pos - 1);
+            int tl_x = 0, tl_y = 0, tr_x = 0, tr_y = 0, t_crop = 0;
+            float t_zoom = 1.0f;
+            
+            sscanf(params.c_str(), "lx=%d&ly=%d&rx=%d&ry=%d&z=%f&c=%d",
+                   &tl_x, &tl_y, &tr_x, &tr_y, &t_zoom, &t_crop);
+                   
+            v_lx.store(tl_x); v_ly.store(tl_y); v_rx.store(tr_x); v_ry.store(tr_y);
+            v_zoom.store(t_zoom); v_crop.store(t_crop);
+        }
+        
+        const char* resp = "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\n\r\nOK";
+        send(client_socket, resp, (int)strlen(resp), 0);
+        CLOSE_SOCKET(client_socket); // FIXED
+        return;
+    }
+
+    // --- CASE 3: GET VISION DATA ---
+    if (request.find("GET /get_vision") != std::string::npos) {
+        char json[256];
+        snprintf(json, sizeof(json), "{\"lx\":%d,\"ly\":%d,\"rx\":%d,\"ry\":%d,\"zoom\":%f,\"crop\":%d}",
+                 v_lx.load(), v_ly.load(), v_rx.load(), v_ry.load(), v_zoom.load(), v_crop.load());
+                
+        char resp[512];
+        snprintf(resp, sizeof(resp), "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\nContent-Type: application/json\r\n\r\n%s", json);
+        
+        send(client_socket, resp, (int)strlen(resp), 0);
+        CLOSE_SOCKET(client_socket); // FIXED
+        return;
+    }
+
+    // --- CASE 4: CAMERA STREAMS ---
+    bool is_left = (request.find("/video_left") != std::string::npos);
+    bool is_right = (request.find("/video_right") != std::string::npos);
+
+    if (is_left || is_right) {
+        const char* header = "HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=frame\r\n\r\n";
+        send(client_socket, header, (int)strlen(header), 0);
+        std::vector<uchar> buf;
+        
+        // Graceful Shutdown Loop
+        while (server_running.load()) {
+            cv::Mat img;
+            {
+                std::lock_guard<std::mutex> lock(mtx_frames);
+                if (is_left && !frame_left.empty()) img = frame_left.clone();
+                else if (is_right && !frame_right.empty()) img = frame_right.clone();
+            }
+            if (!img.empty()) {
+                cv::imencode(".jpg", img, buf);
+                std::string boundary = "--frame\r\nContent-Type: image/jpeg\r\n\r\n";
+                if (send(client_socket, boundary.c_str(), (int)boundary.size(), 0) < 0) break;
+                if (send(client_socket, (char*)buf.data(), (int)buf.size(), 0) < 0) break;
+                if (send(client_socket, "\r\n", 2, 0) < 0) break;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(33));
+        }
+        CLOSE_SOCKET(client_socket); // FIXED
+        return;
+    }
+    
+    // Default Page
+    const char* msg = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<h1>3-Axis Robot + Vision Server Ready</h1>";
+    send(client_socket, msg, (int)strlen(msg), 0);
+    CLOSE_SOCKET(client_socket); // FIXED
+}
+
+// --- CAMERA CAPTURE ---
+void capture_loop(int cam_id, bool is_left) {
+    cv::VideoCapture cap(cam_id);
+    if (!cap.isOpened()) {
+        std::cerr << "CAMERA ERROR: Could not open camera " << cam_id << std::endl;
+        return;
+    }
+    cv::Mat temp;
+    
+    // Graceful Shutdown Loop
+    while(server_running.load()) {
+        cap >> temp;
+        if(!temp.empty()) {
+            std::lock_guard<std::mutex> lock(mtx_frames);
+            if(is_left) frame_left = temp.clone();
+            else frame_right = temp.clone();
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+}
+
+int main() {
+    #if defined(_WIN32) || defined(_WIN64)
+        WSADATA wsaData;
+        WSAStartup(MAKEWORD(2, 2), &wsaData);
+    #endif
+
+    // Register Cmd+C Signal
+    signal(SIGINT, handle_sigint);
+
+    // Start Threads
+    std::thread t_log(logging_thread_func);
+    std::thread t1(capture_loop, CAM_ID_LEFT, true);
+    std::thread t2(capture_loop, CAM_ID_RIGHT, false);
+    std::thread t3(motor_thread_func);
+
+    int server_fd = (int)socket(AF_INET, SOCK_STREAM, 0);
+    global_server_fd = server_fd; // Store globally for the signal handler
+
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = INADDR_ANY;
+    address.sin_port = htons(PORT);
+    bind(server_fd, (struct sockaddr*)&address, sizeof(address));
+    listen(server_fd, 10);
+
+    std::cout << "3-Axis + Vision Server running on Port " << PORT << std::endl;
+    std::cout << "Press Cmd + C to stop the server safely." << std::endl;
+
+    // Graceful Shutdown Accept Loop
+    while (server_running.load()) {
+        int new_sock = (int)accept(server_fd, nullptr, nullptr);
+        if (new_sock > 0) std::thread(handle_client, new_sock).detach();
+    }
+
+    // --- GRACEFUL CLEANUP ---
+    std::cout << "[INFO] Waiting for threads to finish..." << std::endl;
+
+    // Safely join threads
+    if (t1.joinable()) t1.join();
+    if (t2.joinable()) t2.join();
+    if (t3.joinable()) t3.join();
+
+    // Kill logger and join it
+    log_running.store(false);
+    cv_log.notify_all();
+    if (t_log.joinable()) t_log.join();
+
+    std::cout << "[INFO] Server shutdown complete." << std::endl;
+
+    #if defined(_WIN32) || defined(_WIN64)
+        WSACleanup();
+    #endif
     return 0;
 }
