@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Live 3D Robot Telemetry</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #222; font-family: sans-serif; }
+        #info { position: absolute; top: 10px; left: 10px; color: white; background: rgba(0,0,0,0.7); padding: 15px; border-radius: 8px; }
+    </style>
+    <!-- Load Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body>
+    <div id="info">
+        <h2>3-Axis Robot Live View</h2>
+        <div>Pan (Alpha): <span id="val_p">0.0</span>°</div>
+        <div>Tilt (Beta): <span id="val_t">0.0</span>°</div>
+        <div>Roll (Gamma): <span id="val_r">0.0</span>°</div>
+        <div id="status" style="color: #ffaa00; margin-top: 10px;">Connecting...</div>
+    </div>
+
+    <script>
+        const SERVER_URL = 'http://localhost:2609'; // Change to your server IP if needed
+
+        // --- SCENE SETUP ---
+        const scene = new THREE.Scene();
+        scene.add(new THREE.GridHelper(500, 50, 0x444444, 0x222222));
+        scene.add(new THREE.AxesHelper(100)); // Red=X, Green=Y, Blue=Z
+
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 2000);
+        camera.position.set(-150, 200, 250);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.target.set(0, 100, 0);
+        controls.update();
+
+        // --- LIGHTING ---
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+        scene.add(ambientLight);
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+        dirLight.position.set(100, 200, 50);
+        scene.add(dirLight);
+
+        // --- MATERIALS ---
+        const matMotor = new THREE.MeshPhongMaterial({ color: 0x333333 }); // Dark grey for AX-12A
+        const matBracket = new THREE.MeshPhongMaterial({ color: 0x888888 }); // Silver metal
+        const matGreen = new THREE.MeshPhongMaterial({ color: 0x55cc33 }); // Green T-bracket
+        const matLens = new THREE.MeshPhongMaterial({ color: 0x000000, shininess: 100 });
+
+        // Helper function to build motor geometry (approx 32 x 50 x 40 mm)
+        function createMotor() {
+            const group = new THREE.Group();
+            const body = new THREE.Mesh(new THREE.BoxGeometry(32, 50, 40), matMotor);
+            body.position.y = 25; // Base at 0
+            group.add(body);
+            // Horn
+            const horn = new THREE.Mesh(new THREE.CylinderGeometry(10, 10, 4, 16), matBracket);
+            horn.position.set(0, 52, 0);
+            group.add(horn);
+            return group;
+        }
+
+        // --- KINEMATIC CHAIN (Hierarchy) ---
+        
+        // 1. BASE & PAN (Alpha)
+        const baseMotor = createMotor();
+        scene.add(baseMotor); // Fixed to ground
+
+        const panJoint = new THREE.Group();
+        panJoint.position.set(0, 52, 0); // Positioned at Pan motor's horn
+        baseMotor.add(panJoint);
+
+        // U-Bracket
+        const uBracket = new THREE.Mesh(new THREE.BoxGeometry(40, 5, 25), matBracket);
+        uBracket.position.y = 2.5;
+        panJoint.add(uBracket);
+        const uBracketSide = new THREE.Mesh(new THREE.BoxGeometry(5, 45, 25), matBracket);
+        uBracketSide.position.set(17.5, 25, 0);
+        panJoint.add(uBracketSide);
+
+        // 2. TILT (Beta)
+        const tiltJoint = new THREE.Group();
+        tiltJoint.position.set(15, 30, 0); // Offset to middle of U-Bracket
+        panJoint.add(tiltJoint);
+
+        const tiltMotor = createMotor();
+        // Rotate motor so it lies sideways, horn pointing along Z
+        tiltMotor.rotation.z = Math.PI / 2;
+        tiltMotor.rotation.x = Math.PI / 2;
+        tiltMotor.position.set(-25, 0, 0);
+        tiltJoint.add(tiltMotor);
+
+        // L-Bracket attached to Tilt Horn
+        const lBracketBottom = new THREE.Mesh(new THREE.BoxGeometry(35, 45, 5), matBracket);
+        lBracketBottom.position.set(0, 0, 27);
+        tiltJoint.add(lBracketBottom);
+        const lBracketBack = new THREE.Mesh(new THREE.BoxGeometry(35, 5, 45), matBracket);
+        lBracketBack.position.set(0, 20, 50);
+        tiltJoint.add(lBracketBack);
+
+        // 3. ROLL (Gamma)
+        const rollJoint = new THREE.Group();
+        rollJoint.position.set(0, 25, 50); // Top of L-Bracket
+        tiltJoint.add(rollJoint);
+
+        const rollMotor = createMotor();
+        // Rotate motor so horn points forward (Z axis)
+        rollMotor.rotation.x = Math.PI / 2;
+        rollMotor.position.set(0, 20, 25);
+        rollJoint.add(rollMotor);
+
+        // Green T-Bracket on Roll Horn
+        const tBracketStem = new THREE.Mesh(new THREE.BoxGeometry(20, 60, 5), matGreen);
+        tBracketStem.position.set(0, 20, 54);
+        rollJoint.add(tBracketStem);
+        const tBracketTop = new THREE.Mesh(new THREE.BoxGeometry(160, 20, 5), matGreen);
+        tBracketTop.position.set(0, 45, 54);
+        rollJoint.add(tBracketTop);
+
+        // Cameras
+        const camL = new THREE.Mesh(new THREE.BoxGeometry(20, 20, 25), matMotor);
+        camL.position.set(60, 45, 65);
+        rollJoint.add(camL);
+        const lensL = new THREE.Mesh(new THREE.CylinderGeometry(8, 8, 5, 16), matLens);
+        lensL.rotation.x = Math.PI / 2; lensL.position.set(60, 45, 80);
+        rollJoint.add(lensL);
+
+        const camR = new THREE.Mesh(new THREE.BoxGeometry(20, 20, 25), matMotor);
+        camR.position.set(-60, 45, 65);
+        rollJoint.add(camR);
+        const lensR = new THREE.Mesh(new THREE.CylinderGeometry(8, 8, 5, 16), matLens);
+        lensR.rotation.x = Math.PI / 2; lensR.position.set(-60, 45, 80);
+        rollJoint.add(lensR);
+
+
+        // --- ANIMATION & DATA FETCHING ---
+        const Math_DEG2RAD = Math.PI / 180;
+        let lastFetch = 0;
+
+        function animate(time) {
+            requestAnimationFrame(animate);
+            controls.update();
+            renderer.render(scene, camera);
+
+            // Fetch angles at ~30fps
+            if (time - lastFetch > 33) {
+                lastFetch = time;
+                fetch(`${SERVER_URL}/get_angles`)
+                    .then(res => res.json())
+                    .then(data => {
+                        document.getElementById('status').innerText = "Connected 🟢";
+                        document.getElementById('val_p').innerText = data.pan.toFixed(1);
+                        document.getElementById('val_t').innerText = data.tilt.toFixed(1);
+                        document.getElementById('val_r').innerText = data.roll.toFixed(1);
+
+                        // Apply to joints (Negative/Positive might need tweaking based on your motor inversion)
+                        panJoint.rotation.y = data.pan * Math_DEG2RAD * -1;
+                        tiltJoint.rotation.x = data.tilt * Math_DEG2RAD;
+                        rollJoint.rotation.z = data.roll * Math_DEG2RAD * -1;
+                    })
+                    .catch(err => {
+                        document.getElementById('status').innerText = "Disconnected 🔴";
+                    });
+            }
+        }
+
+        // Handle window resize
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        animate(0);
+    </script>
+</body>
+</html>
