@@ -17,7 +17,7 @@
 #include "dynamixel_sdk.h"
 
 // --- CONFIGURATION ---
-#define PORT 2600
+#define PORT 2609
 #define CAM_ID_LEFT 1
 #define CAM_ID_RIGHT 0
 

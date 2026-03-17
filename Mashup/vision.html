@@ -55,25 +55,16 @@
 
   <div id="vr-container">
     <div class="eye" id="left-eye">
-      <img id="img-left" class="stream-img" src="http://172.30.150.156:2600/video_left" alt="Left Camera">
+      <img id="img-left" class="stream-img" src="http://172.30.150.156:2609/video_left" alt="Left Camera">
     </div>
     <div class="eye" id="right-eye">
-      <img id="img-right" class="stream-img" src="http://172.30.150.156:2600/video_right" alt="Right Camera">
-    </div>
-    
-    <div id="align-hud">
-      <strong>OPTICAL ALIGNMENT</strong><br><br>
-      Left Eye: W/A/S/D<br>
-      Right Eye: Arrows<br>
-      Zoom: + / -<br>
-      Hide/Show HUD: C<br><br>
-      L: [<span id="l-x">0</span>, <span id="l-y">0</span>] | R: [<span id="r-x">0</span>, <span id="r-y">0</span>] | Z: <span id="z-val">1.0</span>
+      <img id="img-right" class="stream-img" src="http://172.30.150.156:2609/video_right" alt="Right Camera">
     </div>
   </div>
 
   <script>
     // Vision Alignment State
-    let alignMode = true;
+    let alignMode = false;
     let offset = { lx: 0, ly: 0, rx: 0, ry: 0, zoom: 1.0 }; 
 
     function applyVRTransforms() {
@@ -83,20 +74,9 @@
       // Apply translation (for IPD alignment) and scale (for FOV/Aspect adjustment)
       imgL.style.transform = `translate(${offset.lx}px, ${offset.ly}px) scale(${offset.zoom})`;
       imgR.style.transform = `translate(${offset.rx}px, ${offset.ry}px) scale(${offset.zoom})`;
-
-      document.getElementById('l-x').innerText = offset.lx;
-      document.getElementById('l-y').innerText = offset.ly;
-      document.getElementById('r-x').innerText = offset.rx;
-      document.getElementById('r-y').innerText = offset.ry;
-      document.getElementById('z-val').innerText = offset.zoom.toFixed(2);
     }
 
     window.addEventListener('keydown', (e) => {
-      if (e.key.toLowerCase() === 'c') {
-        alignMode = !alignMode;
-        document.getElementById('align-hud').style.display = alignMode ? 'block' : 'none';
-      }
-
       if (!alignMode) return;
 
       const step = 5; 
