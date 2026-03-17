@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>VR Remote Controller (PC)</title>
+  <style>
+    body { font-family: monospace; background: #1a1a1a; color: #0f0; padding: 40px; text-align: center; }
+    .hud { background: #000; padding: 20px; border: 1px solid #0f0; display: inline-block; text-align: left; }
+    button { background: #0f0; color: #000; font-weight: bold; padding: 15px 30px; margin-top: 20px; cursor: pointer; border: none; font-size: 16px;}
+    button:hover { background: #fff; }
+    #output { margin-top: 20px; color: #fff; background: #333; padding: 10px; display: none; }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <h2>OPTICAL ALIGNMENT REMOTE</h2>
+    <p>Left Eye: <b>W/A/S/D</b></p>
+    <p>Right Eye: <b>Arrow Keys</b></p>
+    <p>Zoom: <b>+ / -</b></p>
+    <p>Crop Edges: <b>[ / ]</b></p>
+    <hr>
+    L: [<span id="l-x">0</span>, <span id="l-y">0</span>] | R: [<span id="r-x">0</span>, <span id="r-y">0</span>]<br>
+    Zoom: <span id="z-val">1.0</span> | Crop: <span id="c-val">0</span>%
+  </div>
+  <br>
+  <button onclick="printValues()">PRINT FINAL VALUES</button>
+  <div id="output"></div>
+
+  <script>
+    let offset = { lx: 0, ly: 0, rx: 0, ry: 0, zoom: 1.0, crop: 0 };
+
+    function sendToServer() {
+      // Update UI
+      document.getElementById('l-x').innerText = offset.lx; document.getElementById('l-y').innerText = offset.ly;
+      document.getElementById('r-x').innerText = offset.rx; document.getElementById('r-y').innerText = offset.ry;
+      document.getElementById('z-val').innerText = offset.zoom.toFixed(2); document.getElementById('c-val').innerText = offset.crop;
+      
+      // Send to C++ server
+      fetch(`http://172.30.150.156:2609/set_vision?lx=${offset.lx}&ly=${offset.ly}&rx=${offset.rx}&ry=${offset.ry}&z=${offset.zoom}&c=${offset.crop}`);
+    }
+
+    window.addEventListener('keydown', (e) => {
+      const step = 5; 
+      switch(e.key) {
+        // Translation
+        case 'w': offset.ly -= step; break;
+        case 's': offset.ly += step; break;
+        case 'a': offset.lx -= step; break;
+        case 'd': offset.lx += step; break;
+        case 'ArrowUp':   offset.ry -= step; break;
+        case 'ArrowDown': offset.ry += step; break;
+        case 'ArrowLeft': offset.rx -= step; break;
+        case 'ArrowRight':offset.rx += step; break;
+        // Zoom
+        case '+': case '=': offset.zoom += 0.05; break;
+        case '-': case '_': offset.zoom = Math.max(0.1, offset.zoom - 0.05); break;
+        // Crop (Max 40% so you don't delete the whole image)
+        case ']': offset.crop = Math.min(40, offset.crop + 1); break; 
+        case '[': offset.crop = Math.max(0, offset.crop - 1); break;
+      }
+      sendToServer();
+    });
+
+    function printValues() {
+      const code = `let hardcoded_offset = { lx: ${offset.lx}, ly: ${offset.ly}, rx: ${offset.rx}, ry: ${offset.ry}, zoom: ${offset.zoom.toFixed(2)}, crop: ${offset.crop} };`;
+      const out = document.getElementById('output');
+      out.style.display = 'block';
+      out.innerText = "COPY THIS INTO YOUR FINAL CODE:\n\n" + code;
+    }
+
+    sendToServer(); // Send zeros on load
+  </script>
+</body>
+</html>

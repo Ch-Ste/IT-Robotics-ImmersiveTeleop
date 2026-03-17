@@ -1,4 +1,4 @@
-// --- 3-AXIS ROBOT SERVER ---
+// --- 3-AXIS ROBOT SERVER WITH VISION CONTROL ---
 
 #if defined(_WIN32) || defined(_WIN64)
   #include <winsock2.h>
@@ -14,6 +14,8 @@
 #include <mutex>
 #include <atomic>
 #include <cstring>
+#include <string>
+#include <cstdio>
 #include "dynamixel_sdk.h"
 
 // --- CONFIGURATION ---
@@ -43,6 +45,14 @@ std::mutex mtx_frames;
 std::atomic<int> target_alpha(512);
 std::atomic<int> target_beta(512);
 std::atomic<int> target_gamma(512);
+
+// --- VISION GLOBALS (Thread-Safe) ---
+std::atomic<int> v_lx(0);
+std::atomic<int> v_ly(0);
+std::atomic<int> v_rx(0);
+std::atomic<int> v_ry(0);
+std::atomic<int> v_crop(0);
+std::atomic<float> v_zoom(1.0f);
 
 // --- MOTOR THREAD (SyncWrite Implementation) ---
 void motor_thread_func() {
@@ -97,7 +107,7 @@ void handle_client(int client_socket) {
     buffer[bytes] = '\0';
     std::string request(buffer);
 
-    // --- CASE 1: 3-AXIS COMMAND ---
+    // --- CASE 1: 3-AXIS MOTOR COMMAND ---
     // Format: "GET /set_pose?a=512&b=512&c=512"
     if (request.find("GET /set_pose?") != std::string::npos) {
         
@@ -119,7 +129,44 @@ void handle_client(int client_socket) {
         return;
     }
 
-    // --- CASE 2: CAMERA STREAMS ---
+    // --- CASE 2: SET VISION DATA (From PC Controller) ---
+    // Format: "GET /set_vision?lx=0&ly=0&rx=0&ry=0&z=1.0&c=0"
+    if (request.find("GET /set_vision?") != std::string::npos) {
+        size_t q_pos = request.find('?');
+        size_t space_pos = request.find(' ', q_pos);
+        if (q_pos != std::string::npos && space_pos != std::string::npos) {
+            std::string params = request.substr(q_pos + 1, space_pos - q_pos - 1);
+            int tl_x = 0, tl_y = 0, tr_x = 0, tr_y = 0, t_crop = 0;
+            float t_zoom = 1.0f;
+            
+            sscanf(params.c_str(), "lx=%d&ly=%d&rx=%d&ry=%d&z=%f&c=%d", 
+                   &tl_x, &tl_y, &tr_x, &tr_y, &t_zoom, &t_crop);
+                   
+            v_lx.store(tl_x); v_ly.store(tl_y); v_rx.store(tr_x); v_ry.store(tr_y);
+            v_zoom.store(t_zoom); v_crop.store(t_crop);
+        }
+        
+        const char* resp = "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\n\r\nOK";
+        send(client_socket, resp, (int)strlen(resp), 0);
+        close(client_socket);
+        return;
+    }
+
+    // --- CASE 3: GET VISION DATA (Requested by Phone Viewer) ---
+    if (request.find("GET /get_vision") != std::string::npos) {
+        char json[256];
+        snprintf(json, sizeof(json), "{\"lx\":%d,\"ly\":%d,\"rx\":%d,\"ry\":%d,\"zoom\":%f,\"crop\":%d}", 
+                 v_lx.load(), v_ly.load(), v_rx.load(), v_ry.load(), v_zoom.load(), v_crop.load());
+                
+        char resp[512];
+        snprintf(resp, sizeof(resp), "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\nContent-Type: application/json\r\n\r\n%s", json);
+        
+        send(client_socket, resp, (int)strlen(resp), 0);
+        close(client_socket);
+        return;
+    }
+
+    // --- CASE 4: CAMERA STREAMS ---
     bool is_left = (request.find("/video_left") != std::string::npos);
     bool is_right = (request.find("/video_right") != std::string::npos);
 
@@ -148,7 +195,7 @@ void handle_client(int client_socket) {
     }
     
     // Default Page
-    const char* msg = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<h1>3-Axis Robot Ready</h1>";
+    const char* msg = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<h1>3-Axis Robot + Vision Server Ready</h1>";
     send(client_socket, msg, (int)strlen(msg), 0);
     close(client_socket);
 }
@@ -188,7 +235,7 @@ int main() {
     bind(server_fd, (struct sockaddr*)&address, sizeof(address));
     listen(server_fd, 10);
 
-    std::cout << "3-Axis Server running on Port " << PORT << std::endl;
+    std::cout << "3-Axis + Vision Server running on Port " << PORT << std::endl;
 
     while (true) {
         int new_sock = (int)accept(server_fd, nullptr, nullptr);
