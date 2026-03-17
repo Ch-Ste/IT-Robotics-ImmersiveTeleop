@@ -1,4 +1,4 @@
-// --- 3-AXIS ROBOT SERVER WITH VISION CONTROL ---
+// --- 3-AXIS ROBOT SERVER ---
 
 #if defined(_WIN32) || defined(_WIN64)
   #include <winsock2.h>
@@ -14,8 +14,6 @@
 #include <mutex>
 #include <atomic>
 #include <cstring>
-#include <string>
-#include <cstdio>
 #include "dynamixel_sdk.h"
 
 // --- CONFIGURATION ---
@@ -23,43 +21,30 @@
 #define CAM_ID_LEFT 1
 #define CAM_ID_RIGHT 0
 
-// Motor IDs (Must match what you set in Wizard!)
-#define ID_ALPHA 1  // Pan (Left/Right)
-#define ID_BETA  2  // Tilt (Up/Down)
-#define ID_GAMMA 3  // Roll (Head Tilt)
+#define ID_ALPHA 1  
+#define ID_BETA  2  
+#define ID_GAMMA 3  
 
 #define BAUDRATE 1000000
 #define DEVICENAME "COM8"  // <--- CHECK COM PORT
 #define PROTOCOL_VERSION 1.0
 
-// Memory Addresses for AX-12A
 #define ADDR_MX_TORQUE_ENABLE 24
 #define ADDR_MX_GOAL_POSITION 30
-#define LEN_MX_GOAL_POSITION  2   // 2 bytes for position
+#define LEN_MX_GOAL_POSITION  2
 
 // --- GLOBALS ---
 cv::Mat frame_left, frame_right;
 std::mutex mtx_frames;
 
-// Thread-safe targets for 3 motors (Default 512 = Center)
 std::atomic<int> target_alpha(512);
 std::atomic<int> target_beta(512);
 std::atomic<int> target_gamma(512);
 
-// --- VISION GLOBALS (Thread-Safe) ---
-std::atomic<int> v_lx(0);
-std::atomic<int> v_ly(0);
-std::atomic<int> v_rx(0);
-std::atomic<int> v_ry(0);
-std::atomic<int> v_crop(0);
-std::atomic<float> v_zoom(1.0f);
-
-// --- MOTOR THREAD (SyncWrite Implementation) ---
+// --- MOTOR THREAD ---
 void motor_thread_func() {
     dynamixel::PortHandler *portHandler = dynamixel::PortHandler::getPortHandler(DEVICENAME);
     dynamixel::PacketHandler *packetHandler = dynamixel::PacketHandler::getPacketHandler(PROTOCOL_VERSION);
-    
-    // Initialize SyncWrite Group
     dynamixel::GroupSyncWrite groupSyncWrite(portHandler, packetHandler, ADDR_MX_GOAL_POSITION, LEN_MX_GOAL_POSITION);
 
     if (!portHandler->openPort() || !portHandler->setBaudRate(BAUDRATE)) {
@@ -67,7 +52,6 @@ void motor_thread_func() {
         return;
     }
 
-    // Enable Torque for all 3 motors
     uint8_t dxl_error = 0;
     packetHandler->write1ByteTxRx(portHandler, ID_ALPHA, ADDR_MX_TORQUE_ENABLE, 1, &dxl_error);
     packetHandler->write1ByteTxRx(portHandler, ID_BETA,  ADDR_MX_TORQUE_ENABLE, 1, &dxl_error);
@@ -76,26 +60,21 @@ void motor_thread_func() {
     std::cout << "3-Axis Motor Thread Started." << std::endl;
 
     while (true) {
-        // 1. Get targets
         int p1 = target_alpha.load();
         int p2 = target_beta.load();
         int p3 = target_gamma.load();
 
-        // 2. Prepare Data (Split int into Low Byte and High Byte)
         uint8_t param_1[2] = { DXL_LOBYTE(p1), DXL_HIBYTE(p1) };
         uint8_t param_2[2] = { DXL_LOBYTE(p2), DXL_HIBYTE(p2) };
         uint8_t param_3[2] = { DXL_LOBYTE(p3), DXL_HIBYTE(p3) };
 
-        // 3. Add to SyncWrite Packet
         groupSyncWrite.clearParam();
         groupSyncWrite.addParam(ID_ALPHA, param_1);
         groupSyncWrite.addParam(ID_BETA,  param_2);
         groupSyncWrite.addParam(ID_GAMMA, param_3);
-
-        // 4. BLAST DATA (Send everything at once!)
         groupSyncWrite.txPacket();
 
-        std::this_thread::sleep_for(std::chrono::milliseconds(20)); // Update 50 times/sec
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
 }
 
@@ -107,19 +86,12 @@ void handle_client(int client_socket) {
     buffer[bytes] = '\0';
     std::string request(buffer);
 
-    // --- CASE 1: 3-AXIS MOTOR COMMAND ---
-    // Format: "GET /set_pose?a=512&b=512&c=512"
+    // Motor Command
     if (request.find("GET /set_pose?") != std::string::npos) {
-        
-        // Parse A (Alpha)
         size_t idx_a = request.find("a=");
         if (idx_a != std::string::npos) target_alpha.store(std::stoi(request.substr(idx_a + 2)));
-
-        // Parse B (Beta)
         size_t idx_b = request.find("b=");
         if (idx_b != std::string::npos) target_beta.store(std::stoi(request.substr(idx_b + 2)));
-
-        // Parse C (Gamma)
         size_t idx_c = request.find("c=");
         if (idx_c != std::string::npos) target_gamma.store(std::stoi(request.substr(idx_c + 2)));
 
@@ -129,44 +101,7 @@ void handle_client(int client_socket) {
         return;
     }
 
-    // --- CASE 2: SET VISION DATA (From PC Controller) ---
-    // Format: "GET /set_vision?lx=0&ly=0&rx=0&ry=0&z=1.0&c=0"
-    if (request.find("GET /set_vision?") != std::string::npos) {
-        size_t q_pos = request.find('?');
-        size_t space_pos = request.find(' ', q_pos);
-        if (q_pos != std::string::npos && space_pos != std::string::npos) {
-            std::string params = request.substr(q_pos + 1, space_pos - q_pos - 1);
-            int tl_x = 0, tl_y = 0, tr_x = 0, tr_y = 0, t_crop = 0;
-            float t_zoom = 1.0f;
-            
-            sscanf(params.c_str(), "lx=%d&ly=%d&rx=%d&ry=%d&z=%f&c=%d", 
-                   &tl_x, &tl_y, &tr_x, &tr_y, &t_zoom, &t_crop);
-                   
-            v_lx.store(tl_x); v_ly.store(tl_y); v_rx.store(tr_x); v_ry.store(tr_y);
-            v_zoom.store(t_zoom); v_crop.store(t_crop);
-        }
-        
-        const char* resp = "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\n\r\nOK";
-        send(client_socket, resp, (int)strlen(resp), 0);
-        close(client_socket);
-        return;
-    }
-
-    // --- CASE 3: GET VISION DATA (Requested by Phone Viewer) ---
-    if (request.find("GET /get_vision") != std::string::npos) {
-        char json[256];
-        snprintf(json, sizeof(json), "{\"lx\":%d,\"ly\":%d,\"rx\":%d,\"ry\":%d,\"zoom\":%f,\"crop\":%d}", 
-                 v_lx.load(), v_ly.load(), v_rx.load(), v_ry.load(), v_zoom.load(), v_crop.load());
-                
-        char resp[512];
-        snprintf(resp, sizeof(resp), "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\nContent-Type: application/json\r\n\r\n%s", json);
-        
-        send(client_socket, resp, (int)strlen(resp), 0);
-        close(client_socket);
-        return;
-    }
-
-    // --- CASE 4: CAMERA STREAMS ---
+    // Camera Streams
     bool is_left = (request.find("/video_left") != std::string::npos);
     bool is_right = (request.find("/video_right") != std::string::npos);
 
@@ -194,8 +129,7 @@ void handle_client(int client_socket) {
         return;
     }
     
-    // Default Page
-    const char* msg = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<h1>3-Axis Robot + Vision Server Ready</h1>";
+    const char* msg = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<h1>Robot Server Ready</h1>";
     send(client_socket, msg, (int)strlen(msg), 0);
     close(client_socket);
 }
@@ -235,7 +169,7 @@ int main() {
     bind(server_fd, (struct sockaddr*)&address, sizeof(address));
     listen(server_fd, 10);
 
-    std::cout << "3-Axis + Vision Server running on Port " << PORT << std::endl;
+    std::cout << "Server running on Port " << PORT << std::endl;
 
     while (true) {
         int new_sock = (int)accept(server_fd, nullptr, nullptr);

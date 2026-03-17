@@ -2,55 +2,119 @@
 <html>
 <head>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>VR Viewer (Phone)</title>
+  <title>VR Vision</title>
   <style>
-    body { margin: 0; background: black; overflow: hidden; }
+    body { font-family: sans-serif; margin: 0; background: black; color: white; overflow: hidden; touch-action: none; }
+
+    /* VR SPLIT SCREEN */
     #vr-container { display: flex; width: 100vw; height: 100vh; flex-direction: row; }
-    
     .eye { width: 50%; height: 100%; position: relative; overflow: hidden; }
     #left-eye { border-right: 2px solid #222; }
-    
     .eye::after {
       content: ''; position: absolute; top: 0; left: 0; right: 0; bottom: 0;
       background: radial-gradient(circle, transparent 45%, rgba(0,0,0,0.6) 80%, black 100%);
       pointer-events: none; z-index: 5;
     }
-    
     .stream-img {
         width: 100%; height: 100%; object-fit: contain; position: absolute; top: 0; left: 0;
-        transform-origin: center; transition: transform 0.05s linear;
+        transform-origin: center; transition: transform 0.05s ease-out;
     }
+
+    /* COMPACT MOBILE CONTROLS */
+    #top-bar {
+      position: fixed; top: 10px; left: 50%; transform: translateX(-50%);
+      display: flex; gap: 10px; z-index: 2000;
+    }
+    .top-btn { background: #28a745; color: white; border: none; padding: 8px 15px; font-size: 14px; border-radius: 5px; cursor: pointer; }
+    .top-btn.info { background: #007bff; }
+
+    #control-panel {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+      background: rgba(20, 20, 20, 0.85); padding: 10px 15px; border-radius: 10px;
+      z-index: 1000; display: flex; gap: 30px; border: 1px solid #444; text-align: center;
+    }
+    .control-group h3 { margin: 0 0 5px 0; font-size: 12px; color: #aaa; text-transform: uppercase; }
+    .btn-row { display: flex; justify-content: center; gap: 5px; margin-bottom: 5px; }
+    
+    button.pad-btn {
+      background: #444; color: white; border: none; padding: 10px;
+      font-size: 14px; border-radius: 5px; min-width: 35px; cursor: pointer;
+    }
+    button.pad-btn:active { background: #007bff; }
+    .zoom-col { display: flex; flex-direction: column; gap: 5px; justify-content: center; border-left: 1px solid #555; padding-left: 15px;}
   </style>
 </head>
 <body>
-  <div id="vr-container">
-    <div class="eye" id="left-eye">
-      <img id="img-left" class="stream-img" src="http://172.30.150.156:2609/video_left">
+
+  <div id="top-bar">
+    <button class="top-btn" id="toggle-btn" onclick="toggleControls()">⚙️ Hide Controls</button>
+    <button class="top-btn info" onclick="showValues()">💾 Get Values</button>
+  </div>
+
+  <div id="control-panel">
+    <div class="control-group">
+      <h3>Left Eye</h3>
+      <div class="btn-row"><button class="pad-btn" onclick="adj('ly', -5)">▲</button></div>
+      <div class="btn-row">
+        <button class="pad-btn" onclick="adj('lx', -5)">◀</button>
+        <button class="pad-btn" onclick="adj('ly', 5)">▼</button>
+        <button class="pad-btn" onclick="adj('lx', 5)">▶</button>
+      </div>
     </div>
-    <div class="eye" id="right-eye">
-      <img id="img-right" class="stream-img" src="http://172.30.150.156:2609/video_right">
+
+    <div class="control-group">
+      <h3>Right Eye</h3>
+      <div class="btn-row"><button class="pad-btn" onclick="adj('ry', -5)">▲</button></div>
+      <div class="btn-row">
+        <button class="pad-btn" onclick="adj('rx', -5)">◀</button>
+        <button class="pad-btn" onclick="adj('ry', 5)">▼</button>
+        <button class="pad-btn" onclick="adj('rx', 5)">▶</button>
+      </div>
+    </div>
+
+    <div class="zoom-col">
+      <button class="pad-btn" onclick="adj('zoom', 0.05)">➕</button>
+      <button class="pad-btn" onclick="adj('zoom', -0.05)">➖</button>
     </div>
   </div>
 
-  <script>
-    const imgL = document.getElementById('img-left');
-    const imgR = document.getElementById('img-right');
-    const SERVER_URL = 'http://172.30.150.156:2609';
+  <div id="vr-container">
+    <div class="eye" id="left-eye"><img id="img-left" class="stream-img" src="http://172.30.150.156:2609/video_left"></div>
+    <div class="eye" id="right-eye"><img id="img-right" class="stream-img" src="http://172.30.150.156:2609/video_right"></div>
+  </div>
 
-    // Ask the C++ server for the coordinates 20 times a second (every 50ms)
-    setInterval(() => {
-      fetch(`${SERVER_URL}/get_vision`)
-        .then(response => response.json())
-        .then(data => {
-          // Apply translations, zoom, and dynamic cropping in real-time
-          imgL.style.transform = `translate(${data.lx}px, ${data.ly}px) scale(${data.zoom})`;
-          imgR.style.transform = `translate(${data.rx}px, ${data.ry}px) scale(${data.zoom})`;
-          
-          let cropStyle = `inset(${data.crop}%)`;
-          imgL.style.clipPath = cropStyle;
-          imgR.style.clipPath = cropStyle;
-        }).catch(() => {}); // silently ignore network blips so the video doesn't stutter
-    }, 50); 
+  <script>
+    // ----------------------------------------------------------------
+    // HARDCODE YOUR FINAL NUMBERS HERE ONCE YOU FIND THEM!
+    // ----------------------------------------------------------------
+    let offset = { lx: 0, ly: 0, rx: 0, ry: 0, zoom: 1.0 }; 
+
+    function applyVR() {
+      document.getElementById('img-left').style.transform = `translate(${offset.lx}px, ${offset.ly}px) scale(${offset.zoom})`;
+      document.getElementById('img-right').style.transform = `translate(${offset.rx}px, ${offset.ry}px) scale(${offset.zoom})`;
+    }
+
+    function adj(axis, amount) {
+      if (axis === 'zoom') offset.zoom = Math.max(0.1, offset.zoom + amount);
+      else offset[axis] += amount;
+      applyVR();
+    }
+
+    function toggleControls() {
+      const panel = document.getElementById('control-panel');
+      const btn = document.getElementById('toggle-btn');
+      if (panel.style.display === 'none') {
+        panel.style.display = 'flex'; btn.innerText = '⚙️ Hide Controls'; btn.style.background = '#28a745';
+      } else {
+        panel.style.display = 'none'; btn.innerText = '⚙️ Show Controls'; btn.style.background = '#555';
+      }
+    }
+
+    function showValues() {
+      alert(`Copy these into the code:\nlx: ${offset.lx}, ly: ${offset.ly}\nrx: ${offset.rx}, ry: ${offset.ry}\nzoom: ${offset.zoom.toFixed(2)}`);
+    }
+
+    applyVR(); // Run on load
   </script>
 </body>
 </html>
