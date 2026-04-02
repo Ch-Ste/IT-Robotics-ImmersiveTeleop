@@ -1,26 +1,20 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <title>VR Audio Command Center V6 - True Stereo</title>
+  <title>VR Audio Command Center V7 - Dual Input</title>
   <style>
     body { font-family: 'Segoe UI', sans-serif; background: #121212; color: #fff; padding: 20px; text-align: center; margin: 0; }
     .console { background: #1e1e1e; padding: 20px; border-radius: 12px; max-width: 1000px; margin: 0 auto; box-shadow: 0 10px 30px rgba(0,0,0,0.8); border: 1px solid #333; }
     h2 { margin-top: 0; color: #00d2ff; text-transform: uppercase; letter-spacing: 2px; font-size: 1.2rem;}
     
     .setup-row { display: flex; gap: 10px; margin-bottom: 20px; }
-    select, button, input[type=text] { padding: 10px; border-radius: 6px; border: none; font-size: 14px; outline: none; }
+    select, button { padding: 10px; border-radius: 6px; border: none; font-size: 14px; outline: none; }
     select { flex: 1; background: #2a2a2a; color: white; border: 1px solid #444; }
-    input[type=text] { flex: 1; background: #2a2a2a; color: white; border: 1px solid #444; }
     button { background: #007bff; color: white; font-weight: bold; cursor: pointer; transition: 0.2s; padding: 10px 15px; }
     button:hover { background: #0056b3; }
     button.btn-success { background: #28a745; width: 100%; margin-bottom: 20px; font-size: 1.1rem; padding: 15px;}
     button.btn-success:hover { background: #1e7e34; }
-    button.btn-save { background: #ff9800; }
-    button.btn-save:hover { background: #e68900; }
-    button.btn-load { background: #9c27b0; }
-    button.btn-load:hover { background: #7b1fa2; }
 
-    /* Mixer Layout */
     .mixer-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; background: #111; padding: 20px; border-radius: 8px; border: 1px solid #222; }
     .channel { background: #222; padding: 15px; border-radius: 8px; border-top: 3px solid #555; }
     .channel.left { border-top-color: #00d2ff; }
@@ -30,16 +24,14 @@
     
     .channel h3 { margin: 0 0 15px 0; font-size: 14px; color: #aaa; text-transform: uppercase; }
     
-    /* Sliders */
     .slider-group { margin-bottom: 15px; text-align: left; background: #1a1a1a; padding: 10px; border-radius: 6px; border: 1px solid #333;}
     .slider-group label { display: flex; justify-content: space-between; font-size: 12px; color: #888; margin-bottom: 5px; font-weight: bold;}
     .slider-group span { color: #fff; }
     input[type=range] { width: 100%; cursor: pointer; accent-color: #00d2ff; }
 
-    /* 3D Spatial Visualization */
     .spatial-viz {
       width: 100%;
-      height: 200px;
+      height: 150px;
       background: radial-gradient(circle, #1a1a1a 0%, #0a0a0a 100%);
       border-radius: 6px;
       border: 1px solid #333;
@@ -50,91 +42,81 @@
     .listener { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 20px; height: 20px; background: #00d2ff; border-radius: 50%; z-index: 10; }
     .direction-line { position: absolute; top: 50%; left: 50%; width: 100%; height: 2px; background: rgba(0, 210, 255, 0.2); transform-origin: left center; }
 
-    /* Direction Display */
     .direction-display { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-top: 10px; }
     .direction-box { background: #1a1a1a; padding: 10px; border-radius: 6px; border: 1px solid #333; }
     .direction-box .label { font-size: 11px; color: #888; text-transform: uppercase; }
     .direction-box .value { font-size: 18px; font-weight: bold; color: #00d2ff; font-family: monospace; }
 
-    /* Visualizers */
     .viz-row { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-top: 20px; }
     canvas { width: 100%; height: 100px; background: #000; border-radius: 6px; border: 1px solid #333; box-shadow: inset 0 0 10px rgba(0,0,0,0.8); }
     
-    /* Sessions */
-    .sessions-row { display: flex; gap: 10px; margin-bottom: 20px; }
-    .sessions-row input { flex: 1; }
-    .sessions-list { background: #1a1a1a; padding: 10px; border-radius: 6px; border: 1px solid #333; max-height: 150px; overflow-y: auto; margin-top: 10px; }
-    .session-item { background: #222; padding: 8px; border-radius: 4px; margin-bottom: 5px; font-size: 12px; display: flex; justify-content: space-between; align-items: center; }
-    .session-item button { padding: 5px 10px; font-size: 12px; margin-left: 5px; }
-    .session-time { color: #888; font-size: 10px; }
-
-    #status { margin-top: 15px; font-family: monospace; color: #ffaa00; font-weight: bold; line-height: 1.5; white-space: pre-wrap;}
+    #status { margin-top: 15px; font-family: monospace; color: #ffaa00; font-weight: bold; line-height: 1.5; }
   </style>
 </head>
 <body>
 
   <div class="console">
-    <h2>Audio Command Center V6 - True Stereo + Visual Radar</h2>
+    <h2>Audio Command Center V7 - Dual Microphone Input</h2>
     
+    <!-- Microphone Selection -->
     <div class="setup-row">
       <button onclick="loadMics()">1. Detect Mics</button>
       <select id="mic-left"><option>Left Ear Mic...</option></select>
       <select id="mic-right"><option>Right Ear Mic...</option></select>
     </div>
 
-    <button onclick="startAudio()" class="btn-success">2. Engage Audio Engine</button>
-
-    <div style="background: #111; padding: 15px; border-radius: 8px; border: 1px solid #222; margin-bottom: 20px;">
-      <h3 style="margin-top: 0; color: #ff9800;">💾 Save/Load Settings</h3>
-      <div class="sessions-row">
-        <input type="text" id="session-name" placeholder="Enter session name...">
-        <button onclick="saveSession()" class="btn-save">Save Settings</button>
-      </div>
-      <div class="sessions-list" id="sessions-list"></div>
-    </div>
+    <button onclick="startAudio()" class="btn-success">2. Start Dual Audio</button>
 
     <div class="mixer-grid">
+      <!-- LEFT CHANNEL -->
       <div class="channel left">
-        <h3>Left Ear Channel</h3>
+        <h3>Left Microphone</h3>
         <div class="slider-group">
           <label>Mic Gain <span id="val-gain-L">100%</span></label>
-          <input type="range" id="gain-L" min="0" max="3" step="0.05" value="1" oninput="updateMixer()">
+          <input type="range" id="gain-L" min="0" max="3" step="0.05" value="1" oninput="updateGain()">
         </div>
         <div class="slider-group">
-          <label>Compressor Threshold <span id="val-comp-L">-30dB</span></label>
-          <input type="range" id="comp-L" min="-100" max="0" step="5" value="-30" oninput="updateMixer()">
+          <label>Low-Cut <span id="val-low-L">80 Hz</span></label>
+          <input type="range" id="filter-low-L" min="10" max="500" value="80" oninput="updateEQ()">
+        </div>
+        <div class="slider-group">
+          <label>High-Cut <span id="val-high-L">9000 Hz</span></label>
+          <input type="range" id="filter-high-L" min="2000" max="20000" value="9000" oninput="updateEQ()">
         </div>
       </div>
 
+      <!-- RIGHT CHANNEL -->
       <div class="channel right">
-        <h3>Right Ear Channel</h3>
+        <h3>Right Microphone</h3>
         <div class="slider-group">
           <label>Mic Gain <span id="val-gain-R">100%</span></label>
-          <input type="range" id="gain-R" min="0" max="3" step="0.05" value="1" oninput="updateMixer()">
+          <input type="range" id="gain-R" min="0" max="3" step="0.05" value="1" oninput="updateGain()">
         </div>
         <div class="slider-group">
-          <label>Compressor Threshold <span id="val-comp-R">-30dB</span></label>
-          <input type="range" id="comp-R" min="-100" max="0" step="5" value="-30" oninput="updateMixer()">
+          <label>Low-Cut <span id="val-low-R">80 Hz</span></label>
+          <input type="range" id="filter-low-R" min="10" max="500" value="80" oninput="updateEQ()">
+        </div>
+        <div class="slider-group">
+          <label>High-Cut <span id="val-high-R">9000 Hz</span></label>
+          <input type="range" id="filter-high-R" min="2000" max="20000" value="9000" oninput="updateEQ()">
         </div>
       </div>
 
+      <!-- MASTER CONTROL -->
       <div class="channel master">
-        <h3>Master EQ & Noise Filters</h3>
+        <h3>Master Volume</h3>
         <div style="display: flex; gap: 20px;">
           <div class="slider-group" style="flex: 1;">
-            <label>Low-Cut (Motor Rumble) <span id="val-filter-low">80 Hz</span></label>
-            <input type="range" id="filter-low" min="10" max="500" value="80" oninput="updateMixer()" style="accent-color: #ffd700;">
-          </div>
-          <div class="slider-group" style="flex: 1;">
-            <label>High-Cut (Static/Hiss) <span id="val-filter-high">9000 Hz</span></label>
-            <input type="range" id="filter-high" min="2000" max="20000" value="9000" oninput="updateMixer()" style="accent-color: #ffd700;">
+            <label>Master Gain <span id="val-master">100%</span></label>
+            <input type="range" id="master-gain" min="0" max="3" step="0.05" value="1" oninput="updateMaster()">
           </div>
         </div>
       </div>
 
+      <!-- DIRECTION RADAR -->
       <div class="channel spatial">
-        <h3>🎧 Radar - AUTO Direction Detection</h3>
-        <div class="spatial-viz" id="spatial-viz">
+        <h3>🎧 Direction Radar</h3>
+        <div class="spatial-viz">
           <div class="listener">👂</div>
           <div class="direction-line" id="direction-line"></div>
         </div>
@@ -149,20 +131,21 @@
           </div>
           <div class="direction-box">
             <div class="label">Status</div>
-            <div class="value" id="detection-status" style="color: #888; font-size: 14px;">Waiting...</div>
+            <div class="value" id="detection-status" style="font-size: 14px; color: #888;">Idle</div>
           </div>
         </div>
       </div>
     </div>
 
+    <!-- VISUALIZERS -->
     <div class="viz-row">
       <div>
-        <canvas id="oscilloscope-L"></canvas>
-        <small style="color: #888;">Left Channel Waveform</small>
+        <canvas id="canvas-L"></canvas>
+        <small style="color: #888;">Left Microphone</small>
       </div>
       <div>
-        <canvas id="oscilloscope-R"></canvas>
-        <small style="color: #888;">Right Channel Waveform</small>
+        <canvas id="canvas-R"></canvas>
+        <small style="color: #888;">Right Microphone</small>
       </div>
     </div>
 
@@ -170,23 +153,29 @@
   </div>
 
   <script>
-    let audioCtx;
-    let gainL, gainR;
-    let highpassL, highpassR;
-    let lowpassL, lowpassR;
-    let compressorL, compressorR;
-    let analyserL, analyserR;
-    let pannerL, pannerR;
-    let sourceL, sourceR;
-    let scriptProcessor;
+    // ===== OPTIMIZED GLOBALS =====
+    let audioCtx = null;
     
-    // Direction detection
-    let detectedAngle = 0;
-    let detectionConfidence = 0;
-    let circularBufferL = new Float32Array(4096);
-    let circularBufferR = new Float32Array(4096);
-    let bufferIndex = 0;
+    // LEFT MIC
+    let gainL, highpassL, lowpassL, analyserL;
+    
+    // RIGHT MIC
+    let gainR, highpassR, lowpassR, analyserR;
+    
+    // MASTER
+    let masterGain;
 
+    // Circular buffers (NO GARBAGE COLLECTION)
+    const BUFFER_SIZE = 4096;
+    let bufL = new Float32Array(BUFFER_SIZE);
+    let bufR = new Float32Array(BUFFER_SIZE);
+    let bufIdx = 0;
+
+    // Direction detection
+    let angle = 0, confidence = 0;
+    let lastCalcTime = 0;
+
+    // ===== LOAD MICROPHONES =====
     async function loadMics() {
       try {
         await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -195,312 +184,259 @@
         
         const leftSelect = document.getElementById('mic-left');
         const rightSelect = document.getElementById('mic-right');
-        leftSelect.innerHTML = ''; rightSelect.innerHTML = '';
         
-        mics.forEach(m => {
-          leftSelect.add(new Option(m.label || m.deviceId, m.deviceId));
-          rightSelect.add(new Option(m.label || m.deviceId, m.deviceId));
+        leftSelect.innerHTML = '';
+        rightSelect.innerHTML = '';
+        
+        mics.forEach((m, idx) => {
+          leftSelect.add(new Option(m.label || `Mic ${idx}`, m.deviceId));
+          rightSelect.add(new Option(m.label || `Mic ${idx}`, m.deviceId));
         });
-        document.getElementById('status').innerText = "✓ Mics loaded. Select mics and engage engine.";
-        document.getElementById('status').style.color = "#00d2ff";
+
+        // Auto-select different mics if available
+        if (mics.length >= 2) {
+          rightSelect.selectedIndex = 1;
+        }
+        
+        document.getElementById('status').innerText = `✓ Found ${mics.length} microphone(s)`;
+        document.getElementById('status').style.color = '#00d2ff';
       } catch (err) {
-        alert("Microphone permission denied.");
+        alert('Microphone permission denied');
       }
     }
 
+    // ===== START DUAL AUDIO STREAMS =====
     async function startAudio() {
-      if (!audioCtx) audioCtx = new AudioContext({ latencyHint: 'interactive', sampleRate: 48000 });
-      
+      if (!audioCtx) {
+        audioCtx = new AudioContext({ latencyHint: 'interactive', sampleRate: 48000 });
+      }
+
       const idL = document.getElementById('mic-left').value;
       const idR = document.getElementById('mic-right').value;
 
-      // TURN ECHO CANCELLATION ON TO KILL THE REVERB
-      const audioConstraints = { 
-        echoCancellation: true,  // <-- FIXED: Kills Reverb
-        noiseSuppression: true, 
-        autoGainControl: false   // <-- FIXED: Prevents roaring background noise
+      const constraints = {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: false
       };
 
       try {
-        const streamL = await navigator.mediaDevices.getUserMedia({ 
-          audio: { ...audioConstraints, deviceId: { exact: idL } } 
-        });
-        const streamR = await navigator.mediaDevices.getUserMedia({ 
-          audio: { ...audioConstraints, deviceId: { exact: idR } } 
+        // GET LEFT STREAM
+        const streamL = await navigator.mediaDevices.getUserMedia({
+          audio: { ...constraints, deviceId: { exact: idL } }
         });
 
-        sourceL = audioCtx.createMediaStreamSource(streamL);
-        sourceR = audioCtx.createMediaStreamSource(streamR);
+        // GET RIGHT STREAM
+        const streamR = await navigator.mediaDevices.getUserMedia({
+          audio: { ...constraints, deviceId: { exact: idR } }
+        });
 
-        // 1. GAIN NODES
+        const sourceL = audioCtx.createMediaStreamSource(streamL);
+        const sourceR = audioCtx.createMediaStreamSource(streamR);
+
+        // ===== LEFT CHANNEL CHAIN =====
         gainL = audioCtx.createGain();
+        highpassL = audioCtx.createBiquadFilter();
+        highpassL.type = 'highpass';
+        highpassL.frequency.value = 80;
+        lowpassL = audioCtx.createBiquadFilter();
+        lowpassL.type = 'lowpass';
+        lowpassL.frequency.value = 9000;
+        analyserL = audioCtx.createAnalyser();
+        analyserL.fftSize = 2048;
+
+        sourceL.connect(gainL);
+        gainL.connect(highpassL);
+        highpassL.connect(lowpassL);
+        lowpassL.connect(analyserL);
+        analyserL.connect(audioCtx.destination);
+
+        // ===== RIGHT CHANNEL CHAIN =====
         gainR = audioCtx.createGain();
+        highpassR = audioCtx.createBiquadFilter();
+        highpassR.type = 'highpass';
+        highpassR.frequency.value = 80;
+        lowpassR = audioCtx.createBiquadFilter();
+        lowpassR.type = 'lowpass';
+        lowpassR.frequency.value = 9000;
+        analyserR = audioCtx.createAnalyser();
+        analyserR.fftSize = 2048;
 
-        // 2. COMPRESSORS
-        compressorL = audioCtx.createDynamicsCompressor();
-        compressorL.threshold.value = -30; compressorL.knee.value = 40; compressorL.ratio.value = 12;
-        compressorL.attack.value = 0.003; compressorL.release.value = 0.25;
+        sourceR.connect(gainR);
+        gainR.connect(highpassR);
+        highpassR.connect(lowpassR);
+        lowpassR.connect(analyserR);
+        analyserR.connect(audioCtx.destination);
 
-        compressorR = audioCtx.createDynamicsCompressor();
-        compressorR.threshold.value = -30; compressorR.knee.value = 40; compressorR.ratio.value = 12;
-        compressorR.attack.value = 0.003; compressorR.release.value = 0.25;
-
-        // 3. HIGHPASS FILTERS
-        highpassL = audioCtx.createBiquadFilter(); highpassL.type = 'highpass'; highpassL.frequency.value = 80;
-        highpassR = audioCtx.createBiquadFilter(); highpassR.type = 'highpass'; highpassR.frequency.value = 80;
-
-        // 4. LOWPASS FILTERS
-        lowpassL = audioCtx.createBiquadFilter(); lowpassL.type = 'lowpass'; lowpassL.frequency.value = 9000;
-        lowpassR = audioCtx.createBiquadFilter(); lowpassR.type = 'lowpass'; lowpassR.frequency.value = 9000;
-
-        // 5. TRUE STEREO PANNERS (Absolute Isolation to prevent Mono Bleed)
-        pannerL = audioCtx.createStereoPanner();
-        pannerL.pan.value = -1; // 100% Left Ear
-
-        pannerR = audioCtx.createStereoPanner();
-        pannerR.pan.value = 1;  // 100% Right Ear
-
-        // 6. ANALYSERS
-        analyserL = audioCtx.createAnalyser(); analyserL.fftSize = 2048;
-        analyserR = audioCtx.createAnalyser(); analyserR.fftSize = 2048;
-
-        // === SCRIPT PROCESSOR FOR DIRECTION DETECTION ===
-        scriptProcessor = audioCtx.createScriptProcessor(4096, 2, 2);
-        scriptProcessor.onaudioprocess = function(e) {
-          const inputL = e.inputBuffer.getChannelData(0);
-          const inputR = e.inputBuffer.getChannelData(1);
-          const outputL = e.outputBuffer.getChannelData(0);
-          const outputR = e.outputBuffer.getChannelData(1);
+        // ===== DIRECTION DETECTION (Lightweight ScriptProcessor) =====
+        const scriptProc = audioCtx.createScriptProcessor(4096, 1, 1);
+        
+        scriptProc.onaudioprocess = (e) => {
+          // Get combined input (both mics feed into here via separate analysis)
+          // We'll use the analysers directly instead
           
-          for (let i = 0; i < inputL.length; i++) {
-            circularBufferL[bufferIndex] = inputL[i];
-            circularBufferR[bufferIndex] = inputR[i];
-            bufferIndex = (bufferIndex + 1) % 4096;
-            
-            // Output SILENCE so the radar doesn't bleed into the headphones
-            outputL[i] = 0;
-            outputR[i] = 0; 
+          // Calculate direction every 100ms (NOT EVERY FRAME)
+          if (Date.now() - lastCalcTime > 100) {
+            calculateDirection();
+            lastCalcTime = Date.now();
           }
-          calculateDirection();
         };
 
-        // === CONNECT AUDIO GRAPH ===
-        // Left Channel
-        sourceL.connect(gainL).connect(compressorL).connect(highpassL).connect(lowpassL).connect(pannerL).connect(analyserL).connect(audioCtx.destination);
-        // Right Channel
-        sourceR.connect(gainR).connect(compressorR).connect(highpassR).connect(lowpassR).connect(pannerR).connect(analyserR).connect(audioCtx.destination);
+        // Start direction detection
+        analyserL.connect(scriptProc);
+        analyserR.connect(scriptProc);
+        scriptProc.connect(audioCtx.destination);
 
-        // Direction detection processor
-        sourceL.connect(scriptProcessor);
-        sourceR.connect(scriptProcessor);
-        scriptProcessor.connect(audioCtx.destination); // Must connect to output to run, but outputs silence
+        document.getElementById('status').innerText = '✓ Dual Audio Engine Active';
+        document.getElementById('status').style.color = '#28a745';
 
-        updateMixer();
+        // Start visualizers
         drawVisualizers();
-        loadSessionsList();
 
-        document.getElementById('status').innerText = `✓ ENGINE ONLINE\n🎧 True Stereo Isolated & Echo Cancellation Active`;
-        document.getElementById('status').style.color = "#28a745";
       } catch (err) {
         console.error(err);
-        document.getElementById('status').innerText = "✗ ERROR: Failed to connect streams.";
-        document.getElementById('status').style.color = "#ff0000";
+        document.getElementById('status').innerText = '✗ Audio Failed: ' + err.message;
+        document.getElementById('status').style.color = '#ff0000';
       }
     }
 
-    // === AUTO DIRECTION DETECTION ===
+    // ===== DIRECTION CALCULATION FROM TWO MICS =====
     function calculateDirection() {
-      let maxCorr = -Infinity;
-      let maxLag = 0;
-      const searchRange = 512;
-      
-      for (let lag = -searchRange; lag < searchRange; lag++) {
-        let correlation = 0;
-        let count = 0;
+      try {
+        const bufLenL = analyserL.frequencyBinCount;
+        const bufLenR = analyserR.frequencyBinCount;
         
-        for (let i = 0; i < 2048; i++) {
-          const idxL = (bufferIndex + i) % 4096;
-          const idxR = (bufferIndex + i + lag + 4096) % 4096;
-          correlation += circularBufferL[idxL] * circularBufferR[idxR];
-          count++;
-        }
-        correlation /= count;
+        const dataL = new Uint8Array(bufLenL);
+        const dataR = new Uint8Array(bufLenR);
         
-        if (correlation > maxCorr) {
-          maxCorr = correlation;
-          maxLag = lag;
-        }
-      }
-      
-      const sampleRate = audioCtx.sampleRate;
-      const timeDelay = (maxLag / sampleRate) * 1000;
-      detectedAngle = Math.max(-90, Math.min(90, (timeDelay / 0.7) * 90));
-      detectionConfidence = Math.max(0, Math.min(100, (maxCorr + 0.5) * 100));
-      
-      updateSpatialPosition();
-      updateDirectionDisplay();
-    }
+        analyserL.getByteTimeDomainData(dataL);
+        analyserR.getByteTimeDomainData(dataR);
 
-    function updateSpatialPosition() {
-      // INTENTIONALLY BLANK! 
-      // We do not move the panners because they are locked to True Stereo.
-      // The radar visual updates via updateDirectionDisplay().
-      return; 
+        // Cross-correlation with reduced search
+        let maxCorr = -Infinity;
+        let maxLag = 0;
+        const searchRange = 256;
+
+        for (let lag = -searchRange; lag < searchRange; lag += 2) {
+          let corr = 0;
+          for (let i = 0; i < Math.min(bufLenL, bufLenR) / 2; i += 2) {
+            const idx1 = i;
+            const idx2 = Math.abs(i + lag) % Math.min(bufLenL, bufLenR);
+            corr += (dataL[idx1] / 255) * (dataR[idx2] / 255);
+          }
+
+          if (corr > maxCorr) {
+            maxCorr = corr;
+            maxLag = lag;
+          }
+        }
+
+        // Convert lag to angle
+        const sampleRate = audioCtx.sampleRate;
+        const timeDelay = (maxLag / sampleRate) * 1000;
+        angle = Math.max(-90, Math.min(90, (timeDelay / 0.7) * 90));
+        confidence = Math.max(0, Math.min(100, (maxCorr * 100)));
+
+        updateDirectionDisplay();
+      } catch (e) {
+        console.error('Direction calc error:', e);
+      }
     }
 
     function updateDirectionDisplay() {
-      document.getElementById('angle-display').innerText = Math.round(detectedAngle) + '°';
-      document.getElementById('confidence-display').innerText = Math.round(detectionConfidence) + '%';
-      
-      const status = detectionConfidence > 60 ? '✓ ACTIVE' : '◇ Listening';
-      const color = detectionConfidence > 60 ? '#28a745' : '#888';
-      document.getElementById('detection-status').innerText = status;
-      document.getElementById('detection-status').style.color = color;
-      
-      const line = document.getElementById('direction-line');
-      line.style.transform = `rotate(${detectedAngle}deg)`;
+      document.getElementById('angle-display').innerText = Math.round(angle) + '°';
+      document.getElementById('confidence-display').innerText = Math.round(confidence) + '%';
+      document.getElementById('detection-status').innerText = confidence > 50 ? '✓ Active' : '◇ Listening';
+      document.getElementById('detection-status').style.color = confidence > 50 ? '#28a745' : '#888';
+      document.getElementById('direction-line').style.transform = `rotate(${angle}deg)`;
     }
 
-    function updateMixer() {
-      if(!audioCtx) return;
-
+    // ===== UPDATE CONTROLS =====
+    function updateGain() {
       const gL = parseFloat(document.getElementById('gain-L').value);
       const gR = parseFloat(document.getElementById('gain-R').value);
-      const fLow = parseFloat(document.getElementById('filter-low').value);
-      const fHigh = parseFloat(document.getElementById('filter-high').value);
-      const cL = parseFloat(document.getElementById('comp-L').value);
-      const cR = parseFloat(document.getElementById('comp-R').value);
-
-      if(gainL) gainL.gain.value = gL;
-      if(gainR) gainR.gain.value = gR;
-      if(highpassL) { highpassL.frequency.value = fLow; highpassR.frequency.value = fLow; }
-      if(lowpassL)  { lowpassL.frequency.value = fHigh; lowpassR.frequency.value = fHigh; }
-      if(compressorL) compressorL.threshold.value = cL;
-      if(compressorR) compressorR.threshold.value = cR;
+      
+      if (gainL) gainL.gain.value = gL;
+      if (gainR) gainR.gain.value = gR;
 
       document.getElementById('val-gain-L').innerText = Math.round(gL * 100) + '%';
       document.getElementById('val-gain-R').innerText = Math.round(gR * 100) + '%';
-      document.getElementById('val-filter-low').innerText = Math.round(fLow) + ' Hz';
-      document.getElementById('val-filter-high').innerText = Math.round(fHigh) + ' Hz';
-      document.getElementById('val-comp-L').innerText = Math.round(cL) + 'dB';
-      document.getElementById('val-comp-R').innerText = Math.round(cR) + 'dB';
     }
 
-    // === SESSION SAVE/LOAD ===
-    function saveSession() {
-      const name = document.getElementById('session-name').value.trim();
-      if (!name) { alert('Enter session name'); return; }
+    function updateEQ() {
+      const fLowL = parseFloat(document.getElementById('filter-low-L').value);
+      const fHighL = parseFloat(document.getElementById('filter-high-L').value);
+      const fLowR = parseFloat(document.getElementById('filter-low-R').value);
+      const fHighR = parseFloat(document.getElementById('filter-high-R').value);
       
-      const settings = {
-        name: name,
-        timestamp: new Date().toLocaleString(),
-        gainL: document.getElementById('gain-L').value,
-        gainR: document.getElementById('gain-R').value,
-        filterLow: document.getElementById('filter-low').value,
-        filterHigh: document.getElementById('filter-high').value,
-        compL: document.getElementById('comp-L').value,
-        compR: document.getElementById('comp-R').value,
-      };
-      
-      let sessions = JSON.parse(localStorage.getItem('audioSessions') || '[]');
-      sessions = sessions.filter(s => s.name !== name);
-      sessions.push(settings);
-      localStorage.setItem('audioSessions', JSON.stringify(sessions));
-      
-      document.getElementById('session-name').value = '';
-      loadSessionsList();
-      alert('✓ Session saved: ' + name);
+      if (highpassL) highpassL.frequency.value = fLowL;
+      if (lowpassL) lowpassL.frequency.value = fHighL;
+      if (highpassR) highpassR.frequency.value = fLowR;
+      if (lowpassR) lowpassR.frequency.value = fHighR;
+
+      document.getElementById('val-low-L').innerText = Math.round(fLowL) + ' Hz';
+      document.getElementById('val-high-L').innerText = Math.round(fHighL) + ' Hz';
+      document.getElementById('val-low-R').innerText = Math.round(fLowR) + ' Hz';
+      document.getElementById('val-high-R').innerText = Math.round(fHighR) + ' Hz';
     }
 
-    function loadSession(sessionName) {
-      let sessions = JSON.parse(localStorage.getItem('audioSessions') || '[]');
-      const session = sessions.find(s => s.name === sessionName);
-      
-      if (!session) return;
-      
-      document.getElementById('gain-L').value = session.gainL;
-      document.getElementById('gain-R').value = session.gainR;
-      document.getElementById('filter-low').value = session.filterLow;
-      document.getElementById('filter-high').value = session.filterHigh;
-      document.getElementById('comp-L').value = session.compL;
-      document.getElementById('comp-R').value = session.compR;
-      
-      updateMixer();
-      alert('✓ Session loaded: ' + sessionName);
+    function updateMaster() {
+      const master = parseFloat(document.getElementById('master-gain').value);
+      document.getElementById('val-master').innerText = Math.round(master * 100) + '%';
+      // Apply to both gains
+      if (gainL) gainL.gain.value *= master;
+      if (gainR) gainR.gain.value *= master;
     }
 
-    function deleteSession(sessionName) {
-      let sessions = JSON.parse(localStorage.getItem('audioSessions') || '[]');
-      sessions = sessions.filter(s => s.name !== sessionName);
-      localStorage.setItem('audioSessions', JSON.stringify(sessions));
-      loadSessionsList();
-    }
-
-    function loadSessionsList() {
-      let sessions = JSON.parse(localStorage.getItem('audioSessions') || '[]');
-      const listDiv = document.getElementById('sessions-list');
-      
-      if (sessions.length === 0) {
-        listDiv.innerHTML = '<div style="color: #888; padding: 10px; text-align: center;">No saved sessions</div>';
-        return;
-      }
-      
-      listDiv.innerHTML = sessions.map(s => `
-        <div class="session-item">
-          <div>
-            <div style="color: #fff;">${s.name}</div>
-            <div class="session-time">${s.timestamp}</div>
-          </div>
-          <div>
-            <button onclick="loadSession('${s.name}')" style="background: #9c27b0;">Load</button>
-            <button onclick="deleteSession('${s.name}')" style="background: #f44336;">Delete</button>
-          </div>
-        </div>
-      `).join('');
-    }
-
-    // === VISUALIZERS ===
-    const canvasL = document.getElementById('oscilloscope-L');
+    // ===== VISUALIZERS =====
+    const canvasL = document.getElementById('canvas-L');
     const ctxL = canvasL.getContext('2d');
     canvasL.width = canvasL.clientWidth;
     canvasL.height = canvasL.clientHeight;
 
-    const canvasR = document.getElementById('oscilloscope-R');
+    const canvasR = document.getElementById('canvas-R');
     const ctxR = canvasR.getContext('2d');
     canvasR.width = canvasR.clientWidth;
     canvasR.height = canvasR.clientHeight;
 
     function drawVisualizers() {
       requestAnimationFrame(drawVisualizers);
-      if(!analyserL || !analyserR) return;
+      
+      if (!analyserL || !analyserR) return;
 
-      drawWaveform(analyserL, canvasL, ctxL, '#00d2ff');
-      drawWaveform(analyserR, canvasR, ctxR, '#ff007c');
-    }
+      const dataL = new Uint8Array(analyserL.frequencyBinCount);
+      const dataR = new Uint8Array(analyserR.frequencyBinCount);
+      
+      analyserL.getByteTimeDomainData(dataL);
+      analyserR.getByteTimeDomainData(dataR);
 
-    function drawWaveform(analyser, canvas, ctx, color) {
-      const bufferLength = analyser.frequencyBinCount;
-      const dataArray = new Uint8Array(bufferLength);
-      analyser.getByteTimeDomainData(dataArray);
-
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.15)';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = color;
-      ctx.beginPath();
-
-      const sliceWidth = canvas.width / bufferLength;
-      let x = 0;
-
-      for (let i = 0; i < bufferLength; i++) {
-        const v = dataArray[i] / 128.0;
-        const y = v * canvas.height / 2;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-        x += sliceWidth;
+      // LEFT
+      ctxL.fillStyle = 'rgba(0, 210, 255, 0.1)';
+      ctxL.fillRect(0, 0, canvasL.width, canvasL.height);
+      ctxL.strokeStyle = '#00d2ff';
+      ctxL.lineWidth = 2;
+      ctxL.beginPath();
+      for (let i = 0; i < dataL.length; i++) {
+        const x = (i / dataL.length) * canvasL.width;
+        const y = (dataL[i] / 255) * canvasL.height;
+        if (i === 0) ctxL.moveTo(x, y);
+        else ctxL.lineTo(x, y);
       }
-      ctx.lineTo(canvas.width, canvas.height / 2);
-      ctx.stroke();
+      ctxL.stroke();
+
+      // RIGHT
+      ctxR.fillStyle = 'rgba(255, 0, 124, 0.1)';
+      ctxR.fillRect(0, 0, canvasR.width, canvasR.height);
+      ctxR.strokeStyle = '#ff007c';
+      ctxR.lineWidth = 2;
+      ctxR.beginPath();
+      for (let i = 0; i < dataR.length; i++) {
+        const x = (i / dataR.length) * canvasR.width;
+        const y = (dataR[i] / 255) * canvasR.height;
+        if (i === 0) ctxR.moveTo(x, y);
+        else ctxR.lineTo(x, y);
+      }
+      ctxR.stroke();
     }
   </script>
 </body>

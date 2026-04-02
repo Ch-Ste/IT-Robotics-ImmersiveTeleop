@@ -1,181 +1,433 @@
 <!DOCTYPE html>
 <html>
 <head>
-    <title>Live 3D Robot Telemetry</title>
-    <style>
-        body { margin: 0; overflow: hidden; background-color: #222; font-family: sans-serif; }
-        #info { position: absolute; top: 10px; left: 10px; color: white; background: rgba(0,0,0,0.7); padding: 15px; border-radius: 8px; }
-    </style>
-    <!-- Load Three.js -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <title>Robot 3D SLAM Hologram Vision</title>
+  <style>
+    body { margin: 0; overflow: hidden; background-color: #050505; font-family: 'Segoe UI', Tahoma, sans-serif; color: #00d2ff; }
+    
+    #ui-panel { 
+      position: absolute; top: 20px; left: 20px; background: rgba(10, 10, 10, 0.95); 
+      padding: 20px; border-radius: 8px; border: 1px solid #333; box-shadow: 0 0 20px rgba(0, 210, 255, 0.3);
+      width: 320px; z-index: 100; backdrop-filter: blur(5px); max-height: 90vh; overflow-y: auto;
+    }
+    h2 { margin: 0 0 15px 0; font-size: 1.1rem; text-transform: uppercase; letter-spacing: 2px; border-bottom: 1px solid #333; padding-bottom: 10px; color: #00d2ff; }
+    h3 { margin: 15px 0 10px 0; font-size: 0.9rem; text-transform: uppercase; color: #888; border-bottom: 1px solid #222; padding-bottom: 5px; }
+    
+    .control-group { margin-bottom: 12px; }
+    label { display: flex; justify-content: space-between; font-size: 11px; font-weight: bold; color: #888; margin-bottom: 5px; }
+    label span { color: #00d2ff; }
+    input[type=range] { width: 100%; accent-color: #00d2ff; cursor: pointer; }
+    input[type=text] { width: 100%; padding: 8px; background: #1a1a1a; color: #00d2ff; border: 1px solid #444; border-radius: 4px; font-size: 12px; margin-top: 5px; }
+    
+    button { 
+      background: transparent; color: #00d2ff; border: 1px solid #00d2ff; 
+      padding: 8px 12px; border-radius: 4px; cursor: pointer; width: 100%; 
+      font-weight: bold; transition: 0.3s; margin-top: 8px; text-transform: uppercase; font-size: 11px;
+    }
+    button:hover { background: #00d2ff; color: #000; box-shadow: 0 0 10px #00d2ff; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.btn-danger { border-color: #f44336; color: #f44336; }
+    button.btn-danger:hover:not(:disabled) { background: #f44336; color: #fff; }
+
+    .status-box { background: #111; padding: 8px; border-radius: 4px; border: 1px solid #333; margin-top: 8px; font-size: 10px; line-height: 1.6; }
+    .status-item { color: #666; margin: 2px 0; }
+    .status-item.active { color: #28a745; }
+    .status-item.error { color: #ff6b6b; }
+    
+    #status { 
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); 
+      font-size: 2rem; letter-spacing: 5px; animation: pulse 1s infinite alternate; 
+      pointer-events: none; z-index: 50; text-align: center;
+    }
+    #status-detail {
+      position: absolute; top: calc(50% + 60px); left: 50%; transform: translateX(-50%);
+      font-size: 1rem; color: #ff9800; z-index: 50;
+    }
+    @keyframes pulse { from { opacity: 0.3; } to { opacity: 1; } }
+
+    #hidden-streams { display: none; }
+
+    .motor-indicator { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; margin-top: 8px; }
+    .motor-stat { background: #222; padding: 5px; border-radius: 3px; text-align: center; font-size: 10px; border-left: 3px solid #00d2ff; }
+    .motor-stat-val { color: #00d2ff; font-weight: bold; font-size: 11px; }
+  </style>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 </head>
 <body>
-    <div id="info">
-        <h2>3-Axis Robot Live View</h2>
-        <div>Pan (Alpha): <span id="val_p">0.0</span>°</div>
-        <div>Tilt (Beta): <span id="val_t">0.0</span>°</div>
-        <div>Roll (Gamma): <span id="val_r">0.0</span>°</div>
-        <div id="status" style="color: #ffaa00; margin-top: 10px;">Connecting...</div>
+
+  <div id="ui-panel">
+    <h2>🎯 LIDAR/Stereo Matrix</h2>
+    
+    <h3>Server Connection</h3>
+    <div class="control-group">
+      <input type="text" id="server-url" placeholder="10.137.188.163:2609" value="10.137.188.163:2609">
+      <button id="btn-connect" onclick="connectToServer()">Connect</button>
+    </div>
+    <div class="status-box">
+      <div class="status-item" id="status-connection">⏳ Disconnected</div>
+      <div class="status-item" id="status-streams">📷 Waiting...</div>
+      <div class="status-item" id="status-error" style="display:none; color: #ff6b6b;"></div>
     </div>
 
-    <script>
-        const SERVER_URL = 'http://localhost:2609'; // Change to your server IP if needed
+    <h3>Vision Settings</h3>
+    <div class="control-group">
+      <label>Depth Extrusion <span id="val-depth">100</span></label>
+      <input type="range" id="slider-depth" min="0" max="300" value="100" oninput="updateSettings()">
+    </div>
+    
+    <div class="control-group">
+      <label>Hologram Opacity <span id="val-opacity">1.0</span></label>
+      <input type="range" id="slider-opacity" min="0.1" max="1" step="0.1" value="1" oninput="updateSettings()">
+    </div>
 
-        // --- SCENE SETUP ---
-        const scene = new THREE.Scene();
-        scene.add(new THREE.GridHelper(500, 50, 0x444444, 0x222222));
-        scene.add(new THREE.AxesHelper(100)); // Red=X, Green=Y, Blue=Z
+    <div class="control-group">
+      <label>Point Cloud Size <span id="val-psize">2</span></label>
+      <input type="range" id="slider-psize" min="0.5" max="10" step="0.5" value="2" oninput="updateSettings()">
+    </div>
 
-        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 2000);
-        camera.position.set(-150, 200, 250);
+    <button id="btn-wireframe" onclick="toggleWireframe()" disabled>Toggle Wireframe</button>
+    <button id="btn-points" onclick="togglePointCloud()" disabled>Toggle Point Cloud</button>
 
-        const renderer = new THREE.WebGLRenderer({ antialias: true });
-        renderer.setSize(window.innerWidth, window.innerHeight);
-        document.body.appendChild(renderer.domElement);
+    <h3>Robot Motors (3-Axis)</h3>
+    <div class="control-group">
+      <label>Pan (Alpha) <span id="val-pan">0°</span></label>
+      <input type="range" id="slider-pan" min="-150" max="150" value="0" oninput="updateMotors()" disabled>
+    </div>
+    <div class="control-group">
+      <label>Tilt (Beta) <span id="val-tilt">0°</span></label>
+      <input type="range" id="slider-tilt" min="-150" max="150" value="0" oninput="updateMotors()" disabled>
+    </div>
+    <div class="control-group">
+      <label>Roll (Gamma) <span id="val-roll">0°</span></label>
+      <input type="range" id="slider-roll" min="-150" max="150" value="0" oninput="updateMotors()" disabled>
+    </div>
 
-        const controls = new THREE.OrbitControls(camera, renderer.domElement);
-        controls.target.set(0, 100, 0);
-        controls.update();
+    <div class="motor-indicator">
+      <div class="motor-stat">Pan<div class="motor-stat-val" id="actual-pan">0°</div></div>
+      <div class="motor-stat">Tilt<div class="motor-stat-val" id="actual-tilt">0°</div></div>
+      <div class="motor-stat">Roll<div class="motor-stat-val" id="actual-roll">0°</div></div>
+    </div>
 
-        // --- LIGHTING ---
-        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
-        scene.add(ambientLight);
-        const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
-        dirLight.position.set(100, 200, 50);
-        scene.add(dirLight);
+    <button onclick="resetCamera()" class="btn-danger" style="margin-top: 15px;">Reset Camera View</button>
+  </div>
 
-        // --- MATERIALS ---
-        const matMotor = new THREE.MeshPhongMaterial({ color: 0x333333 }); // Dark grey for AX-12A
-        const matBracket = new THREE.MeshPhongMaterial({ color: 0x888888 }); // Silver metal
-        const matGreen = new THREE.MeshPhongMaterial({ color: 0x55cc33 }); // Green T-bracket
-        const matLens = new THREE.MeshPhongMaterial({ color: 0x000000, shininess: 100 });
+  <div id="status">AWAITING CONNECTION...</div>
+  <div id="status-detail">Make sure the C++ server is running on the specified IP</div>
 
-        // Helper function to build motor geometry (approx 32 x 50 x 40 mm)
-        function createMotor() {
-            const group = new THREE.Group();
-            const body = new THREE.Mesh(new THREE.BoxGeometry(32, 50, 40), matMotor);
-            body.position.y = 25; // Base at 0
-            group.add(body);
-            // Horn
-            const horn = new THREE.Mesh(new THREE.CylinderGeometry(10, 10, 4, 16), matBracket);
-            horn.position.set(0, 52, 0);
-            group.add(horn);
-            return group;
-        }
+  <div id="hidden-streams">
+    <img id="stream-left">
+    <img id="stream-right">
+    <canvas id="canvas-left" width="320" height="240"></canvas>
+    <canvas id="canvas-right" width="320" height="240"></canvas>
+  </div>
 
-        // --- KINEMATIC CHAIN (Hierarchy) ---
+  <script>
+    let serverURL = '';
+    let isConnected = false;
+    let streamCheckInterval = null;
+
+    // ===== THREE.JS SETUP =====
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x050505);
+    scene.fog = new THREE.FogExp2(0x050505, 0.002);
+
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 2000);
+    camera.position.set(0, 100, 400);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(window.devicePixelRatio);
+    document.body.appendChild(renderer.domElement);
+
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.05;
+
+    // Lighting
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+    scene.add(ambientLight);
+    
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.5);
+    dirLight.position.set(200, 300, 300);
+    scene.add(dirLight);
+
+    // Grid & Axes
+    const grid = new THREE.GridHelper(800, 50, 0x00d2ff, 0x222222);
+    grid.position.y = -100;
+    scene.add(grid);
+
+    const axesHelper = new THREE.AxesHelper(150);
+    scene.add(axesHelper);
+
+    // ===== STEREO VISION MESH =====
+    const canvasLeft = document.getElementById('canvas-left');
+    const canvasRight = document.getElementById('canvas-right');
+    const ctxLeft = canvasLeft.getContext('2d', { willReadFrequently: true });
+    const ctxRight = canvasRight.getContext('2d', { willReadFrequently: true });
+
+    const textureLeft = new THREE.CanvasTexture(canvasLeft);
+    const textureRight = new THREE.CanvasTexture(canvasRight);
+    textureLeft.minFilter = THREE.NearestFilter;
+    textureRight.minFilter = THREE.NearestFilter;
+
+    const geometry = new THREE.PlaneGeometry(320, 240, 160, 120);
+    const material = new THREE.MeshStandardMaterial({
+      map: textureLeft,              // Color from left camera
+      displacementMap: textureRight, // Depth from C++ Depth Map
+      displacementScale: 100,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 1.0,
+      wireframe: false,
+      metalness: 0.3,
+      roughness: 0.7
+    });
+
+    const hologramMesh = new THREE.Mesh(geometry, material);
+    hologramMesh.rotation.x = -Math.PI / 4;
+    scene.add(hologramMesh);
+
+    // Point Cloud
+    const pointsGeometry = new THREE.BufferGeometry();
+    const pointsMaterial = new THREE.PointsMaterial({
+      size: 2,
+      sizeAttenuation: true,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.8
+    });
+    const pointCloud = new THREE.Points(pointsGeometry, pointsMaterial);
+    scene.add(pointCloud);
+
+    let showPointCloud = false;
+
+    // ===== IMAGE ELEMENTS =====
+    const imgLeft = document.getElementById('stream-left');
+    const imgRight = document.getElementById('stream-right');
+    let streamsActive = false;
+
+    // ===== CONNECTION =====
+    async function connectToServer() {
+      const url = document.getElementById('server-url').value.trim();
+      if (!url) { 
+        showError('Enter server address'); 
+        return; 
+      }
+
+      serverURL = `http://${url}`;
+      document.getElementById('btn-connect').disabled = true;
+      document.getElementById('status-connection').innerHTML = '🔄 Connecting...';
+      document.getElementById('status-connection').className = 'status-item';
+
+      try {
+        // Test connection
+        const data = await fetch(`${serverURL}/get_angles`).then(r => r.json());
         
-        // 1. BASE & PAN (Alpha)
-        const baseMotor = createMotor();
-        scene.add(baseMotor); // Fixed to ground
+        isConnected = true;
+        document.getElementById('status-connection').innerHTML = '✓ Connected';
+        document.getElementById('status-connection').className = 'status-item active';
+        document.getElementById('status-error').style.display = 'none';
+        
+        enableControls();
+        startStreams();
+        updateMotorStatus();
+        
+        if (streamCheckInterval) clearInterval(streamCheckInterval);
+        streamCheckInterval = setInterval(updateMotorStatus, 500);
+        
+      } catch (e) {
+        isConnected = false;
+        document.getElementById('btn-connect').disabled = false;
+        showError('Cannot reach server.<br>' + e.message);
+      }
+    }
 
-        const panJoint = new THREE.Group();
-        panJoint.position.set(0, 52, 0); // Positioned at Pan motor's horn
-        baseMotor.add(panJoint);
+    function showError(msg) {
+      const errorDiv = document.getElementById('status-error');
+      errorDiv.innerHTML = msg;
+      errorDiv.style.display = 'block';
+    }
 
-        // U-Bracket
-        const uBracket = new THREE.Mesh(new THREE.BoxGeometry(40, 5, 25), matBracket);
-        uBracket.position.y = 2.5;
-        panJoint.add(uBracket);
-        const uBracketSide = new THREE.Mesh(new THREE.BoxGeometry(5, 45, 25), matBracket);
-        uBracketSide.position.set(17.5, 25, 0);
-        panJoint.add(uBracketSide);
+    function enableControls() {
+      document.getElementById('btn-wireframe').disabled = false;
+      document.getElementById('btn-points').disabled = false;
+      document.getElementById('slider-pan').disabled = false;
+      document.getElementById('slider-tilt').disabled = false;
+      document.getElementById('slider-roll').disabled = false;
+    }
 
-        // 2. TILT (Beta)
-        const tiltJoint = new THREE.Group();
-        tiltJoint.position.set(15, 30, 0); // Offset to middle of U-Bracket
-        panJoint.add(tiltJoint);
+    // ===== START STREAMS =====
+    function startStreams() {
+      const ts = Date.now();
+      imgLeft.src = `${serverURL}/video_left?t=${ts}`;
+      
+      // FIXED: WE MUST ASK THE C++ SERVER FOR THE BLACK AND WHITE DEPTH MAP!
+      imgRight.src = `${serverURL}/video_depth?t=${ts}`; 
+      
+      document.getElementById('status-streams').innerHTML = '🟡 Loading...';
+      document.getElementById('status-streams').className = 'status-item';
 
-        const tiltMotor = createMotor();
-        // Rotate motor so it lies sideways, horn pointing along Z
-        tiltMotor.rotation.z = Math.PI / 2;
-        tiltMotor.rotation.x = Math.PI / 2;
-        tiltMotor.position.set(-25, 0, 0);
-        tiltJoint.add(tiltMotor);
+      let leftLoaded = false, rightLoaded = false;
 
-        // L-Bracket attached to Tilt Horn
-        const lBracketBottom = new THREE.Mesh(new THREE.BoxGeometry(35, 45, 5), matBracket);
-        lBracketBottom.position.set(0, 0, 27);
-        tiltJoint.add(lBracketBottom);
-        const lBracketBack = new THREE.Mesh(new THREE.BoxGeometry(35, 5, 45), matBracket);
-        lBracketBack.position.set(0, 20, 50);
-        tiltJoint.add(lBracketBack);
+      imgLeft.onload = () => {
+        leftLoaded = true;
+        checkStreams(leftLoaded, rightLoaded);
+      };
 
-        // 3. ROLL (Gamma)
-        const rollJoint = new THREE.Group();
-        rollJoint.position.set(0, 25, 50); // Top of L-Bracket
-        tiltJoint.add(rollJoint);
+      imgRight.onload = () => {
+        rightLoaded = true;
+        checkStreams(leftLoaded, rightLoaded);
+      };
 
-        const rollMotor = createMotor();
-        // Rotate motor so horn points forward (Z axis)
-        rollMotor.rotation.x = Math.PI / 2;
-        rollMotor.position.set(0, 20, 25);
-        rollJoint.add(rollMotor);
+      imgLeft.onerror = () => showError('Left stream failed');
+      imgRight.onerror = () => showError('Right depth stream failed');
+    }
 
-        // Green T-Bracket on Roll Horn
-        const tBracketStem = new THREE.Mesh(new THREE.BoxGeometry(20, 60, 5), matGreen);
-        tBracketStem.position.set(0, 20, 54);
-        rollJoint.add(tBracketStem);
-        const tBracketTop = new THREE.Mesh(new THREE.BoxGeometry(160, 20, 5), matGreen);
-        tBracketTop.position.set(0, 45, 54);
-        rollJoint.add(tBracketTop);
+    function checkStreams(leftLoaded, rightLoaded) {
+        if (leftLoaded && rightLoaded) {
+          streamsActive = true;
+          document.getElementById('status-streams').innerHTML = '🟢 Streaming';
+          document.getElementById('status-streams').className = 'status-item active';
+          document.getElementById('status').style.display = 'none';
+          document.getElementById('status-detail').style.display = 'none';
+        }
+    }
 
-        // Cameras
-        const camL = new THREE.Mesh(new THREE.BoxGeometry(20, 20, 25), matMotor);
-        camL.position.set(60, 45, 65);
-        rollJoint.add(camL);
-        const lensL = new THREE.Mesh(new THREE.CylinderGeometry(8, 8, 5, 16), matLens);
-        lensL.rotation.x = Math.PI / 2; lensL.position.set(60, 45, 80);
-        rollJoint.add(lensL);
+    // ===== POINT CLOUD FROM STEREO =====
+    function updatePointCloud() {
+      try {
+        const leftData = ctxLeft.getImageData(0, 0, canvasLeft.width, canvasLeft.height);
+        const rightData = ctxRight.getImageData(0, 0, canvasRight.width, canvasRight.height);
+        
+        const positions = [];
+        const colors = [];
 
-        const camR = new THREE.Mesh(new THREE.BoxGeometry(20, 20, 25), matMotor);
-        camR.position.set(-60, 45, 65);
-        rollJoint.add(camR);
-        const lensR = new THREE.Mesh(new THREE.CylinderGeometry(8, 8, 5, 16), matLens);
-        lensR.rotation.x = Math.PI / 2; lensR.position.set(-60, 45, 80);
-        rollJoint.add(lensR);
+        const width = canvasLeft.width;
+        const height = canvasLeft.height;
+        const step = 2;
 
+        for (let y = 0; y < height; y += step) {
+          for (let x = 0; x < width; x += step) {
+            const idx = (y * width + x) * 4;
+            
+            // Get color from left image
+            const r = leftData.data[idx] / 255;
+            const g = leftData.data[idx + 1] / 255;
+            const b = leftData.data[idx + 2] / 255;
+            
+            // Get depth from the C++ Depth Map (it's grayscale, so Red channel is fine)
+            const depth = rightData.data[idx] / 255;
 
-        // --- ANIMATION & DATA FETCHING ---
-        const Math_DEG2RAD = Math.PI / 180;
-        let lastFetch = 0;
+            positions.push(
+              (x - width / 2) * 1.5,
+              (height / 2 - y) * 1.5,
+              depth * 200 - 100
+            );
 
-        function animate(time) {
-            requestAnimationFrame(animate);
-            controls.update();
-            renderer.render(scene, camera);
-
-            // Fetch angles at ~30fps
-            if (time - lastFetch > 33) {
-                lastFetch = time;
-                fetch(`${SERVER_URL}/get_angles`)
-                    .then(res => res.json())
-                    .then(data => {
-                        document.getElementById('status').innerText = "Connected 🟢";
-                        document.getElementById('val_p').innerText = data.pan.toFixed(1);
-                        document.getElementById('val_t').innerText = data.tilt.toFixed(1);
-                        document.getElementById('val_r').innerText = data.roll.toFixed(1);
-
-                        // Apply to joints (Negative/Positive might need tweaking based on your motor inversion)
-                        panJoint.rotation.y = data.pan * Math_DEG2RAD * -1;
-                        tiltJoint.rotation.x = data.tilt * Math_DEG2RAD;
-                        rollJoint.rotation.z = data.roll * Math_DEG2RAD * -1;
-                    })
-                    .catch(err => {
-                        document.getElementById('status').innerText = "Disconnected 🔴";
-                    });
-            }
+            colors.push(r, g, b);
+          }
         }
 
-        // Handle window resize
-        window.addEventListener('resize', () => {
-            camera.aspect = window.innerWidth / window.innerHeight;
-            camera.updateProjectionMatrix();
-            renderer.setSize(window.innerWidth, window.innerHeight);
-        });
+        pointsGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
+        pointsGeometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(colors), 3));
+        pointsGeometry.computeBoundingSphere();
+      } catch (e) {
+        console.error('Point cloud error:', e);
+      }
+    }
 
-        animate(0);
-    </script>
+    // ===== MOTORS =====
+    function updateMotors() {
+      const pan = parseInt(document.getElementById('slider-pan').value);
+      const tilt = parseInt(document.getElementById('slider-tilt').value);
+      const roll = parseInt(document.getElementById('slider-roll').value);
+
+      document.getElementById('val-pan').innerText = pan + '°';
+      document.getElementById('val-tilt').innerText = tilt + '°';
+      document.getElementById('val-roll').innerText = roll + '°';
+
+      if (!isConnected) return;
+
+      const a = Math.max(0, Math.min(1023, Math.round((pan / 150) * 512 + 512)));
+      const b = Math.max(0, Math.min(1023, Math.round((tilt / 150) * 512 + 512)));
+      const c = Math.max(0, Math.min(1023, Math.round((roll / 150) * 512 + 512)));
+
+      fetch(`${serverURL}/set_pose?a=${a}&b=${b}&c=${c}&t=${Date.now()}`)
+        .catch(e => console.log('Motor:', e));
+    }
+
+    async function updateMotorStatus() {
+      if (!isConnected) return;
+      try {
+        const data = await fetch(`${serverURL}/get_angles`).then(r => r.json());
+        document.getElementById('actual-pan').innerText = Math.round(data.pan) + '°';
+        document.getElementById('actual-tilt').innerText = Math.round(data.tilt) + '°';
+        document.getElementById('actual-roll').innerText = Math.round(data.roll) + '°';
+      } catch (e) { }
+    }
+
+    // ===== UI =====
+    function updateSettings() {
+      document.getElementById('val-depth').innerText = document.getElementById('slider-depth').value;
+      document.getElementById('val-opacity').innerText = document.getElementById('slider-opacity').value;
+      document.getElementById('val-psize').innerText = document.getElementById('slider-psize').value;
+
+      material.displacementScale = parseFloat(document.getElementById('slider-depth').value);
+      material.opacity = parseFloat(document.getElementById('slider-opacity').value);
+      pointsMaterial.size = parseFloat(document.getElementById('slider-psize').value);
+    }
+
+    function toggleWireframe() {
+      material.wireframe = !material.wireframe;
+      const btn = document.getElementById('btn-wireframe');
+      btn.style.background = material.wireframe ? '#00d2ff' : 'transparent';
+      btn.style.color = material.wireframe ? '#000' : '#00d2ff';
+    }
+
+    function togglePointCloud() {
+      showPointCloud = !showPointCloud;
+      pointCloud.visible = showPointCloud;
+      const btn = document.getElementById('btn-points');
+      btn.style.background = showPointCloud ? '#00d2ff' : 'transparent';
+      btn.style.color = showPointCloud ? '#000' : '#00d2ff';
+    }
+
+    function resetCamera() {
+      camera.position.set(0, 100, 400);
+      controls.target.set(0, 0, 0);
+      controls.update();
+    }
+
+    // ===== ANIMATION =====
+    function animate() {
+      requestAnimationFrame(animate);
+
+      // Check if frames are actively loaded and valid
+      if (imgLeft.naturalHeight > 0 && imgRight.naturalHeight > 0) {
+        ctxLeft.drawImage(imgLeft, 0, 0, canvasLeft.width, canvasLeft.height);
+        ctxRight.drawImage(imgRight, 0, 0, canvasRight.width, canvasRight.height);
+
+        textureLeft.needsUpdate = true;
+        textureRight.needsUpdate = true;
+
+        if (showPointCloud) {
+          updatePointCloud();
+        }
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    animate();
+  </script>
 </body>
 </html>
