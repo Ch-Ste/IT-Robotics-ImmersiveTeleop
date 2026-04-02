@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Robot Audio Mixer (PC)</title>
+  <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+  <style>
+    body { font-family: sans-serif; background: #1a1a1a; color: white; padding: 30px; text-align: center; }
+    .card { background: #333; padding: 20px; border-radius: 10px; max-width: 500px; margin: 0 auto; box-shadow: 0 4px 15px rgba(0,0,0,0.5); }
+    select, button { padding: 10px; margin: 10px 0; width: 100%; border-radius: 5px; border: none; font-size: 16px; }
+    button { background: #28a745; color: white; font-weight: bold; cursor: pointer; }
+    button:hover { background: #1e7e34; }
+    .status { margin-top: 15px; font-family: monospace; color: #0f0; }
+  </style>
+</head>
+<body>
+
+  <div class="card">
+    <h2>Stereo Audio Broadcaster</h2>
+    <p>1. Click below to allow mic access and load your USB mics.</p>
+    <button onclick="initDevices()">Load Microphones</button>
+
+    <div style="text-align: left; margin-top: 20px;">
+      <label>Left Ear Microphone:</label>
+      <select id="mic-left"></select>
+      
+      <label>Right Ear Microphone:</label>
+      <select id="mic-right"></select>
+    </div>
+
+    <button onclick="startBroadcast()" style="background: #007bff; margin-top: 20px;">Start & Call VR Headset</button>
+    <div id="status" class="status">Waiting to start...</div>
+  </div>
+
+  <script>
+    let peer;
+    let stereoStream;
+
+    // Ask for permission so we can read the actual names of the microphones
+    async function initDevices() {
+      try {
+        await navigator.mediaDevices.getUserMedia({ audio: true });
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const audioInputs = devices.filter(d => d.kind === 'audioinput');
+        
+        const leftSelect = document.getElementById('mic-left');
+        const rightSelect = document.getElementById('mic-right');
+        
+        leftSelect.innerHTML = ''; rightSelect.innerHTML = '';
+        
+        audioInputs.forEach(device => {
+          const optionL = document.createElement('option');
+          const optionR = document.createElement('option');
+          optionL.value = optionR.value = device.deviceId;
+          optionL.text = optionR.text = device.label || `Microphone ${device.deviceId.substring(0,5)}`;
+          leftSelect.appendChild(optionL);
+          rightSelect.appendChild(optionR);
+        });
+        document.getElementById('status').innerText = "Mics loaded! Select Left/Right and Start.";
+      } catch (err) {
+        alert("Error accessing microphones. Please allow permissions.");
+      }
+    }
+
+    async function startBroadcast() {
+      const idLeft = document.getElementById('mic-left').value;
+      const idRight = document.getElementById('mic-right').value;
+
+      if(idLeft === idRight) {
+        alert("Warning: You selected the same microphone for both ears!");
+      }
+
+      // 1. Grab the raw streams from both physical mics
+      const streamL = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: idLeft } } });
+      const streamR = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: idRight } } });
+
+      // 2. Set up the Web Audio API Mixer
+      const audioCtx = new AudioContext();
+      const sourceL = audioCtx.createMediaStreamSource(streamL);
+      const sourceR = audioCtx.createMediaStreamSource(streamR);
+
+      // 3. Create a 2-channel merger (0 = Left, 1 = Right)
+      const merger = audioCtx.createChannelMerger(2);
+      sourceL.connect(merger, 0, 0); // Route Mic L to Left Channel
+      sourceR.connect(merger, 0, 1); // Route Mic R to Right Channel
+
+      // 4. Send the merged audio to a new WebRTC destination
+      const dest = audioCtx.createMediaStreamDestination();
+      merger.connect(dest);
+      stereoStream = dest.stream;
+
+      // 5. Connect to PeerJS and call the phone
+      peer = new Peer('robot-pc-broadcaster');
+      
+      peer.on('open', (id) => {
+        document.getElementById('status').innerText = "Calling Phone...";
+        // Call the hardcoded ID we will put in the Phone's HTML
+        const call = peer.call('robot-vr-headset', stereoStream);
+        
+        call.on('stream', () => {
+           // Connection established
+        });
+      });
+
+      peer.on('error', (err) => {
+        document.getElementById('status').innerText = "Error: Phone not found. Open the Phone app first!";
+        console.error(err);
+      });
+    }
+  </script>
+</body>
+</html>
