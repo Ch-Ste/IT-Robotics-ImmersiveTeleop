@@ -1,7 +1,6 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>VR Telepresence - Full System</title>
   <style>
@@ -144,7 +143,6 @@
     </div>
   </div>
 
-  <audio id="robot-audio" autoplay playsinline></audio>
   <div id="vr-container">
     <div class="eye" id="left-eye"><img id="img-left" class="stream-img"></div>
     <div class="eye" id="right-eye"><img id="img-right" class="stream-img"></div>
@@ -161,22 +159,6 @@
   </div>
 
   <script>
-
-        // --- STEREO AUDIO RECEIVER ---
-    const peer = new Peer('robot-vr-headset'); // This ID matches what the PC is calling
-
-    peer.on('call', (call) => {
-      // Automatically answer the incoming call from the PC
-      call.answer(); 
-      
-      // When the PC sends the merged stereo stream, play it
-      call.on('stream', (remoteStream) => {
-        const audioElement = document.getElementById('robot-audio');
-        audioElement.srcObject = remoteStream;
-        console.log("Stereo audio stream connected!");
-      });
-    });
-
     // ============================================================
     // SERVER CONNECTION
     // ============================================================
