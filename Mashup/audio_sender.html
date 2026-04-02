@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <title>VR Audio Command Center V5 - Auto Spatial</title>
+  <title>VR Audio Command Center V6 - True Stereo</title>
   <style>
     body { font-family: 'Segoe UI', sans-serif; background: #121212; color: #fff; padding: 20px; text-align: center; margin: 0; }
     .console { background: #1e1e1e; padding: 20px; border-radius: 12px; max-width: 1000px; margin: 0 auto; box-shadow: 0 10px 30px rgba(0,0,0,0.8); border: 1px solid #333; }
@@ -74,7 +74,7 @@
 <body>
 
   <div class="console">
-    <h2>Audio Command Center V5 - Auto Spatial Detection (Clean Audio)</h2>
+    <h2>Audio Command Center V6 - True Stereo + Visual Radar</h2>
     
     <div class="setup-row">
       <button onclick="loadMics()">1. Detect Mics</button>
@@ -84,13 +84,11 @@
 
     <button onclick="startAudio()" class="btn-success">2. Engage Audio Engine</button>
 
-    <!-- SAVE/LOAD SESSIONS -->
     <div style="background: #111; padding: 15px; border-radius: 8px; border: 1px solid #222; margin-bottom: 20px;">
       <h3 style="margin-top: 0; color: #ff9800;">💾 Save/Load Settings</h3>
       <div class="sessions-row">
         <input type="text" id="session-name" placeholder="Enter session name...">
         <button onclick="saveSession()" class="btn-save">Save Settings</button>
-        <button onclick="loadSessionPrompt()" class="btn-load">Load Settings</button>
       </div>
       <div class="sessions-list" id="sessions-list"></div>
     </div>
@@ -132,16 +130,10 @@
             <input type="range" id="filter-high" min="2000" max="20000" value="9000" oninput="updateMixer()" style="accent-color: #ffd700;">
           </div>
         </div>
-        <div style="display: flex; gap: 20px;">
-          <div class="slider-group" style="flex: 1;">
-            <label>Noise Gate Threshold <span id="val-gate">-40dB</span></label>
-            <input type="range" id="gate" min="-80" max="-10" step="5" value="-40" oninput="updateMixer()" style="accent-color: #ff00ff;">
-          </div>
-        </div>
       </div>
 
       <div class="channel spatial">
-        <h3>🎧 3D Spatial Audio - AUTO Direction Detection</h3>
+        <h3>🎧 Radar - AUTO Direction Detection</h3>
         <div class="spatial-viz" id="spatial-viz">
           <div class="listener">👂</div>
           <div class="direction-line" id="direction-line"></div>
@@ -222,10 +214,11 @@
       const idL = document.getElementById('mic-left').value;
       const idR = document.getElementById('mic-right').value;
 
+      // TURN ECHO CANCELLATION ON TO KILL THE REVERB
       const audioConstraints = { 
-        echoCancellation: false, 
+        echoCancellation: true,  // <-- FIXED: Kills Reverb
         noiseSuppression: true, 
-        autoGainControl: false
+        autoGainControl: false   // <-- FIXED: Prevents roaring background noise
       };
 
       try {
@@ -245,114 +238,68 @@
 
         // 2. COMPRESSORS
         compressorL = audioCtx.createDynamicsCompressor();
-        compressorL.threshold.value = -30;
-        compressorL.knee.value = 40;
-        compressorL.ratio.value = 12;
-        compressorL.attack.value = 0.003;
-        compressorL.release.value = 0.25;
+        compressorL.threshold.value = -30; compressorL.knee.value = 40; compressorL.ratio.value = 12;
+        compressorL.attack.value = 0.003; compressorL.release.value = 0.25;
 
         compressorR = audioCtx.createDynamicsCompressor();
-        compressorR.threshold.value = -30;
-        compressorR.knee.value = 40;
-        compressorR.ratio.value = 12;
-        compressorR.attack.value = 0.003;
-        compressorR.release.value = 0.25;
+        compressorR.threshold.value = -30; compressorR.knee.value = 40; compressorR.ratio.value = 12;
+        compressorR.attack.value = 0.003; compressorR.release.value = 0.25;
 
         // 3. HIGHPASS FILTERS
-        highpassL = audioCtx.createBiquadFilter();
-        highpassL.type = 'highpass';
-        highpassL.frequency.value = 80;
-        highpassL.Q.value = 0.8;
-
-        highpassR = audioCtx.createBiquadFilter();
-        highpassR.type = 'highpass';
-        highpassR.frequency.value = 80;
-        highpassR.Q.value = 0.8;
+        highpassL = audioCtx.createBiquadFilter(); highpassL.type = 'highpass'; highpassL.frequency.value = 80;
+        highpassR = audioCtx.createBiquadFilter(); highpassR.type = 'highpass'; highpassR.frequency.value = 80;
 
         // 4. LOWPASS FILTERS
-        lowpassL = audioCtx.createBiquadFilter();
-        lowpassL.type = 'lowpass';
-        lowpassL.frequency.value = 9000;
-        lowpassL.Q.value = 1;
+        lowpassL = audioCtx.createBiquadFilter(); lowpassL.type = 'lowpass'; lowpassL.frequency.value = 9000;
+        lowpassR = audioCtx.createBiquadFilter(); lowpassR.type = 'lowpass'; lowpassR.frequency.value = 9000;
 
-        lowpassR = audioCtx.createBiquadFilter();
-        lowpassR.type = 'lowpass';
-        lowpassR.frequency.value = 9000;
-        lowpassR.Q.value = 1;
+        // 5. TRUE STEREO PANNERS (Absolute Isolation to prevent Mono Bleed)
+        pannerL = audioCtx.createStereoPanner();
+        pannerL.pan.value = -1; // 100% Left Ear
 
-        // 5. PANNERS FOR 3D SPATIAL - USE "equalpower" TO REDUCE REVERB
-        pannerL = audioCtx.createPanner();
-        pannerL.panningModel = 'equalpower'; // Changed from HRTF to reduce reverb
-        pannerL.distanceModel = 'linear'; // Linear falloff instead of inverse
-        pannerL.refDistance = 1;
-        pannerL.maxDistance = 30; // Reduced from 10000
-        pannerL.rolloffFactor = 0.5; // Reduced rolloff
-
-        pannerR = audioCtx.createPanner();
-        pannerR.panningModel = 'equalpower'; // Changed from HRTF to reduce reverb
-        pannerR.distanceModel = 'linear';
-        pannerR.refDistance = 1;
-        pannerR.maxDistance = 30;
-        pannerR.rolloffFactor = 0.5;
+        pannerR = audioCtx.createStereoPanner();
+        pannerR.pan.value = 1;  // 100% Right Ear
 
         // 6. ANALYSERS
-        analyserL = audioCtx.createAnalyser();
-        analyserL.fftSize = 2048;
-
-        analyserR = audioCtx.createAnalyser();
-        analyserR.fftSize = 2048;
+        analyserL = audioCtx.createAnalyser(); analyserL.fftSize = 2048;
+        analyserR = audioCtx.createAnalyser(); analyserR.fftSize = 2048;
 
         // === SCRIPT PROCESSOR FOR DIRECTION DETECTION ===
         scriptProcessor = audioCtx.createScriptProcessor(4096, 2, 2);
         scriptProcessor.onaudioprocess = function(e) {
           const inputL = e.inputBuffer.getChannelData(0);
           const inputR = e.inputBuffer.getChannelData(1);
-          const output = e.outputBuffer.getChannelData(0);
+          const outputL = e.outputBuffer.getChannelData(0);
+          const outputR = e.outputBuffer.getChannelData(1);
           
-          // Store samples for cross-correlation
           for (let i = 0; i < inputL.length; i++) {
             circularBufferL[bufferIndex] = inputL[i];
             circularBufferR[bufferIndex] = inputR[i];
             bufferIndex = (bufferIndex + 1) % 4096;
+            
+            // Output SILENCE so the radar doesn't bleed into the headphones
+            outputL[i] = 0;
+            outputR[i] = 0; 
           }
-          
-          // Calculate direction
           calculateDirection();
-          
-          // Pass through
-          for (let i = 0; i < inputL.length; i++) {
-            output[i] = (inputL[i] + inputR[i]) / 2;
-          }
         };
 
-        // === CONNECT AUDIO GRAPH - DIRECT PATH TO DESTINATION ===
-        // Left Channel: Skip panner to reduce reverb, go direct
-        sourceL.connect(gainL);
-        gainL.connect(compressorL);
-        compressorL.connect(highpassL);
-        highpassL.connect(lowpassL);
-        lowpassL.connect(pannerL);
-        pannerL.connect(analyserL);
-        analyserL.connect(audioCtx.destination);
-
+        // === CONNECT AUDIO GRAPH ===
+        // Left Channel
+        sourceL.connect(gainL).connect(compressorL).connect(highpassL).connect(lowpassL).connect(pannerL).connect(analyserL).connect(audioCtx.destination);
         // Right Channel
-        sourceR.connect(gainR);
-        gainR.connect(compressorR);
-        compressorR.connect(highpassR);
-        highpassR.connect(lowpassR);
-        lowpassR.connect(pannerR);
-        pannerR.connect(analyserR);
-        analyserR.connect(audioCtx.destination);
+        sourceR.connect(gainR).connect(compressorR).connect(highpassR).connect(lowpassR).connect(pannerR).connect(analyserR).connect(audioCtx.destination);
 
         // Direction detection processor
         sourceL.connect(scriptProcessor);
         sourceR.connect(scriptProcessor);
+        scriptProcessor.connect(audioCtx.destination); // Must connect to output to run, but outputs silence
 
         updateMixer();
         drawVisualizers();
         loadSessionsList();
 
-        document.getElementById('status').innerText = `✓ ENGINE ONLINE\n🎧 Auto Direction Detection Active\n⏱️ Latency: ~${(audioCtx.baseLatency * 1000).toFixed(1)}ms`;
+        document.getElementById('status').innerText = `✓ ENGINE ONLINE\n🎧 True Stereo Isolated & Echo Cancellation Active`;
         document.getElementById('status').style.color = "#28a745";
       } catch (err) {
         console.error(err);
@@ -363,7 +310,6 @@
 
     // === AUTO DIRECTION DETECTION ===
     function calculateDirection() {
-      // Cross-correlation to find phase difference
       let maxCorr = -Infinity;
       let maxLag = 0;
       const searchRange = 512;
@@ -386,12 +332,9 @@
         }
       }
       
-      // Convert lag to angle
       const sampleRate = audioCtx.sampleRate;
       const timeDelay = (maxLag / sampleRate) * 1000;
       detectedAngle = Math.max(-90, Math.min(90, (timeDelay / 0.7) * 90));
-      
-      // Confidence based on correlation strength
       detectionConfidence = Math.max(0, Math.min(100, (maxCorr + 0.5) * 100));
       
       updateSpatialPosition();
@@ -399,18 +342,10 @@
     }
 
     function updateSpatialPosition() {
-      if (!pannerL || !pannerR) return;
-      
-      // Convert angle to 3D position - SUBTLE positioning to avoid reverb
-      const angleRad = (detectedAngle * Math.PI) / 180;
-      const x = Math.sin(angleRad) * 2; // Reduced from 5 to 2
-      const z = 0.5; // Fixed close distance
-      
-      pannerL.positionX.value = x - 0.5;
-      pannerL.positionZ.value = z;
-      
-      pannerR.positionX.value = x + 0.5;
-      pannerR.positionZ.value = z;
+      // INTENTIONALLY BLANK! 
+      // We do not move the panners because they are locked to True Stereo.
+      // The radar visual updates via updateDirectionDisplay().
+      return; 
     }
 
     function updateDirectionDisplay() {
@@ -465,7 +400,6 @@
         filterHigh: document.getElementById('filter-high').value,
         compL: document.getElementById('comp-L').value,
         compR: document.getElementById('comp-R').value,
-        gate: document.getElementById('gate').value,
       };
       
       let sessions = JSON.parse(localStorage.getItem('audioSessions') || '[]');
@@ -490,7 +424,6 @@
       document.getElementById('filter-high').value = session.filterHigh;
       document.getElementById('comp-L').value = session.compL;
       document.getElementById('comp-R').value = session.compR;
-      document.getElementById('gate').value = session.gate;
       
       updateMixer();
       alert('✓ Session loaded: ' + sessionName);
@@ -569,8 +502,6 @@
       ctx.lineTo(canvas.width, canvas.height / 2);
       ctx.stroke();
     }
-
-    loadSessionsList();
   </script>
 </body>
 </html>
