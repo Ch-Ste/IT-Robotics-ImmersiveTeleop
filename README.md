@@ -27,7 +27,7 @@ More details in [docs/architecture.md](docs/architecture.md).
 
 ## Results
 
-Full description, methods and statistics are in the [final report](docs/report.pdf) and summarized in [docs/results.md](docs/results.md). Short version:
+Full description, methods and statistics are summarized in [docs/results.md](docs/results.md). Short version:
 
 | What | Result |
 |---|---|
