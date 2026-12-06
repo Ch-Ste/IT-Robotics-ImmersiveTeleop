@@ -1,3 +1,6 @@
+// Windows only (WASAPI). Lists the capture devices, then plays the chosen microphone on the
+// default speakers so you can check the camera microphones. Build: g++ audio_loopback_test_win.cpp -lole32 -loleaut32
+// Not built by CMake, not tested after the repo cleanup.
 #include <iostream>
 #include <windows.h>
 #include <mmdeviceapi.h>

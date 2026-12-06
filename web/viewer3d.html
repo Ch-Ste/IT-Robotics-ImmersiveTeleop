@@ -62,7 +62,7 @@
     
     <h3>Server Connection</h3>
     <div class="control-group">
-      <input type="text" id="server-url" placeholder="10.137.188.163:2609" value="10.137.188.163:2609">
+      <input type="text" id="server-url" placeholder="192.168.x.x:2609" value="">
       <button id="btn-connect" onclick="connectToServer()">Connect</button>
     </div>
     <div class="status-box">
@@ -124,6 +124,8 @@
   </div>
 
   <script>
+    // Served by the robot server at /3d, so the address box is filled with where we came from.
+    document.getElementById('server-url').value = location.host;
     let serverURL = '';
     let isConnected = false;
     let streamCheckInterval = null;

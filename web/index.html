@@ -162,15 +162,16 @@
     // ============================================================
     // SERVER CONNECTION
     // ============================================================
-    const PC_IP       = '172.30.150.156';
-    const PORT        = '2609'; // Make sure this matches main.cpp!
-    const THROTTLE_MS = 50;
+    // The page is served by the robot server itself, so we just use relative URLs
+    // (no IP to edit). Start the server, open http://<laptop-ip>:2609/ on the phone.
+    const THROTTLE_MS = 50;   // max 20 pose updates per second
     let lastSentTime  = 0;
 
     // ============================================================
     // VR VISION ALIGNMENT LOGIC
     // ============================================================
-    // YOUR HARDCODED VALUES ARE HERE!
+    // Stereo alignment of the two eyes, tuned by hand with the on-screen controls.
+    // Press "Get Values" to read them back and paste them here.
     let offset = { lx: 45, ly: -10, lz: 0.80, lc: 0, rx: -45, ry: 0, rz: 0.80, rc: 0 }; 
 
     function applyVR() {
@@ -316,9 +317,9 @@
         document.getElementById('control-panel').style.display = 'flex';
         
         document.documentElement.requestFullscreen().catch(() => {});
-        document.getElementById('img-left').src  = `http://${PC_IP}:${PORT}/video_left`;
-        document.getElementById('img-right').src = `http://${PC_IP}:${PORT}/video_right`;
-        applyVR(); // Apply your perfect 0.80 zoom and 45 offsets immediately
+        document.getElementById('img-left').src  = '/video_left';
+        document.getElementById('img-right').src = '/video_right';
+        applyVR();
       } else if (mode === 'data') {
         document.getElementById('data-container').style.display = 'block';
       }
@@ -375,7 +376,8 @@
         document.getElementById('val-beta').innerText  = vr.roll.toFixed(1);
         document.getElementById('val-gamma').innerText = vr.tilt.toFixed(1);
 
-        fetch(`http://${PC_IP}:${PORT}/set_pose?a=${m1}&b=${m2}&c=${m3}`, { mode: 'no-cors' }).catch(() => {});
+        // t = client clock, the server uses it for the (one-way) latency column of the log
+        fetch(`/set_pose?a=${m1}&b=${m2}&c=${m3}&t=${now}`).catch(() => {});
         lastSentTime = now;
       }
     }
