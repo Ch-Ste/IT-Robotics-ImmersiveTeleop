@@ -1,0 +1,4 @@
+axis,samples,median_lag_deg,p95_lag_deg,max_lag_deg
+alpha,4447,2.93,26.98,63.64
+beta,4447,1.17,31.29,214.37
+gamma,4447,3.23,39.5,174.19
